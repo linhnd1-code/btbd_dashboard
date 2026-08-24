@@ -1,9 +1,11 @@
-// Đường dẫn tương đối — dev/preview server proxy "/api" sang backend (xem
-// vite.config.js). Nhờ vậy trang chạy đúng dù mở qua localhost, IP LAN, hay
-// một tunnel công khai (Cloudflare Tunnel...) chỉ trỏ vào 1 cổng duy nhất.
+// Mặc định dùng đường dẫn tương đối "/api/v1" — dev/preview server proxy "/api" sang backend
+// (xem vite.config.js), và khi frontend+backend cùng chạy chung 1 service (Render, xem main.py
+// phục vụ frontend/dist) thì cùng origin nên không cần cấu hình gì thêm.
+// Khi frontend tách deploy riêng (Vercel, domain khác backend), phải set biến môi trường
+// VITE_API_BASE_URL trỏ thẳng tới domain backend (VD: "https://ten-app.onrender.com/api/v1").
 import { apiGet, apiSend } from './httpClient';
 
-const API_BASE = '/api/v1/fleet';
+const API_BASE = `${import.meta.env.VITE_API_BASE_URL || '/api/v1'}/fleet`;
 
 export function fetchFleetStats() {
   return apiGet(`${API_BASE}/stats`);
