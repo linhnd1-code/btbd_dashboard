@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { fetchSmartAlerts, fetchFleetAlerts, fetchVehicles, syncSheet } from '../api';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { fetchSmartAlerts, fetchFleetAlerts, fetchVehicleLookup, fetchVehicles, syncSheet } from '../api';
 import { exportCsv } from '../csvExport';
 import { useFleet } from '../FleetContext';
 import { useAuth } from '../auth/AuthContext';
 import ChangePasswordModal from '../auth/ChangePasswordModal';
 import PlateScanModal from './PlateScanModal';
 import SyncIndicator from './SyncIndicator';
+import { IS_STATIC } from '../staticSnapshot';
+import { useDataVersion } from '../dataVersion';
 
 const ROLE_LABEL = { admin: 'Quản trị viên', manager: 'Quản lý', viewer: 'Người xem' };
 
@@ -64,16 +66,19 @@ function UserMenu() {
             <div style={{ fontSize: 11, color: '#9aa1ab' }}>{user.email}</div>
             <div style={{ fontSize: 11, color: '#3b6df0', fontWeight: 600, marginTop: 3 }}>{ROLE_LABEL[user.role] || user.role}</div>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              setOpen(false);
-              setChangePwOpen(true);
-            }}
-            style={menuItemStyle}
-          >
-            <i className="ph-duotone ph-key" style={{ fontSize: 15 }} /> Đổi mật khẩu
-          </button>
+          {/* Bản online không có server lưu mật khẩu — mật khẩu đổi bằng cách đóng gói lại (build_cloud_zip.py). */}
+          {!IS_STATIC && (
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                setChangePwOpen(true);
+              }}
+              style={menuItemStyle}
+            >
+              <i className="ph-duotone ph-key" style={{ fontSize: 15 }} /> Đổi mật khẩu
+            </button>
+          )}
           <button type="button" onClick={onLogout} style={{ ...menuItemStyle, color: '#e5484d' }}>
             <i className="ph-duotone ph-sign-out" style={{ fontSize: 15 }} /> Đăng xuất
           </button>
@@ -102,8 +107,11 @@ export default function TopBar() {
   const [refreshing, setRefreshing] = useState(false);
   const debounceRef = useRef(null);
   const navigate = useNavigate();
+  const location = useLocation();
+  const isReportsPage = location.pathname === '/fleet/bao-cao';
   const { compareSel, setCompareOpen, setImportOpen, filterBarOpen, setFilterBarOpen, hasFilters } = useFleet();
 
+  const dataVersion = useDataVersion();
   useEffect(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
     const q = quick.trim();
@@ -129,17 +137,24 @@ export default function TopBar() {
         setNotifs(items);
       })
       .catch(() => setNotifs([]));
-  }, []);
+  }, [dataVersion]);
 
   function flash(msg) {
     setToast(msg);
     setTimeout(() => setToast(''), 2600);
   }
 
-  function goToPlate(plate) {
+  // Tìm biển số -> mở thẳng "Hồ sơ chi tiết xe". Cho phép gõ vài số cuối: hỏi trước biển số đầy đủ
+  // để URL luôn là biển số thật (trang hồ sơ dùng URL này cho ô chọn xe).
+  async function goToPlate(plate) {
     setSuggestOpen(false);
     setQuick(plate);
-    navigate(`/fleet/tra-cuu?plate=${encodeURIComponent(plate)}`);
+    try {
+      const found = await fetchVehicleLookup(plate);
+      navigate(`/fleet/xe/${encodeURIComponent(found.vehicle.plate_number)}`);
+    } catch (e) {
+      flash(e.message);
+    }
   }
 
   function onQuickSubmit(e) {
@@ -180,10 +195,13 @@ export default function TopBar() {
     flash('Đang đồng bộ dữ liệu mới nhất từ Google Sheet...');
     try {
       await syncSheet();
+      if (IS_STATIC) flash('Đã đọc lại Google Sheet — số liệu đã cập nhật');
     } catch (e) {
       flash(`Đồng bộ lỗi: ${e.message} — vẫn tải lại dữ liệu hiện có`);
     } finally {
-      window.location.reload();
+      // Bản online tự render lại khi có số mới; tải lại trang sẽ phải khởi động lại bộ đọc Sheet.
+      if (IS_STATIC) setRefreshing(false);
+      else window.location.reload();
     }
   }
 
@@ -200,6 +218,14 @@ export default function TopBar() {
       { label: 'Trạng thái', value: (v) => v.status },
       { label: 'ODO', value: (v) => v.odo },
     ]);
+  }
+
+  function onExportClick() {
+    if (isReportsPage) {
+      window.dispatchEvent(new CustomEvent('fleet:export-report-pdf'));
+      return;
+    }
+    onExport();
   }
 
   return (
@@ -359,9 +385,9 @@ export default function TopBar() {
         <i className="ph-duotone ph-scales" />
         So sánh xe ({compareSel.length})
       </button>
-      <button type="button" className="btn btn-primary" onClick={onExport}>
-        <i className="ph-duotone ph-download-simple" />
-        Xuất dữ liệu
+      <button type="button" className="btn btn-primary" onClick={onExportClick}>
+        <i className={`ph-duotone ${isReportsPage ? 'ph-file-pdf' : 'ph-download-simple'}`} />
+        {isReportsPage ? 'Xuất PDF báo cáo' : 'Xuất dữ liệu'}
       </button>
       <UserMenu />
 

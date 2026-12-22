@@ -40,3 +40,11 @@ def run_startup_migrations(engine: Engine) -> None:
             "must_change_password": "BOOLEAN DEFAULT 0",
         },
     )
+    ensure_columns(
+        engine,
+        "weekly_fleet_snapshots",
+        {
+            "inactive_vehicles": "TEXT NOT NULL DEFAULT '[]'",
+            "fleet_breakdown": "TEXT NOT NULL DEFAULT '{}'",
+        },
+    )

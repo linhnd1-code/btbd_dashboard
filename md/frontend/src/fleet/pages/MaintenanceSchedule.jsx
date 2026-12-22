@@ -4,6 +4,7 @@ import Loading from '../components/Loading';
 import { fmtInt, scheduleStatusMeta } from '../theme';
 import Tag from '../components/Tag';
 import PlateLink from '../components/PlateLink';
+import { useDataVersion } from '../dataVersion';
 
 const FILTERS = [
   { key: 'all', label: 'Tất cả' },
@@ -18,9 +19,10 @@ export default function MaintenanceSchedule({ embedded = false }) {
   const [error, setError] = useState('');
   const [filter, setFilter] = useState('all');
 
+  const dataVersion = useDataVersion();
   useEffect(() => {
     fetchMaintenanceSchedule().then(setRows).catch((e) => setError(e.message));
-  }, []);
+  }, [dataVersion]);
 
   const filtered = useMemo(() => {
     if (!rows) return [];

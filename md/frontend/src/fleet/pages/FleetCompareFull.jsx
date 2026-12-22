@@ -4,6 +4,7 @@ import { fmtInt } from '../theme';
 import DataTable from '../components/DataTable';
 import Loading from '../components/Loading';
 import PlateLink from '../components/PlateLink';
+import { useDataVersion } from '../dataVersion';
 
 function RankTable({ title, rows, valueKey, valueLabel }) {
   return (
@@ -31,11 +32,12 @@ export default function FleetCompareFull() {
   const [dept, setDept] = useState('all');
   const [brand, setBrand] = useState('all');
 
+  const dataVersion = useDataVersion();
   useEffect(() => {
     fetchHealthScores().then(setHealth).catch((e) => setError(e.message));
     fetchPerformance().then(setPerformance).catch((e) => setError(e.message));
     fetchVehicles().then(setVehicles).catch((e) => setError(e.message));
-  }, []);
+  }, [dataVersion]);
 
   const merged = useMemo(() => {
     if (!health || !performance || !vehicles) return [];

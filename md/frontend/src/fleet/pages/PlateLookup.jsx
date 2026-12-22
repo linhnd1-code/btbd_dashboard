@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { fetchVehicleLookup } from '../api';
-import { daysLabel, docStatusMeta, fmtDate, fmtInt, fmtVnd, scheduleStatusMeta, vehicleStatusMeta } from '../theme';
+import { docStatusMeta, fmtDate, fmtInt, scheduleStatusMeta, vehicleStatusMeta } from '../theme';
 import Tag from '../components/Tag';
 import DataTable from '../components/DataTable';
+import { useDataVersion } from '../dataVersion';
+import { MaintenanceCycles, RecordTimeline } from '../components/VehicleHistory';
 
 export default function PlateLookup() {
   const [searchParams] = useSearchParams();
@@ -13,18 +15,22 @@ export default function PlateLookup() {
   const [notFound, setNotFound] = useState(false);
   const [error, setError] = useState('');
 
+  const dataVersion = useDataVersion();
+  // Chỉ xoá kết quả cũ khi tra biển số khác — dữ liệu mới định kỳ thì thay số tại chỗ.
   useEffect(() => {
-    if (!plate) return;
     setResult(null);
     setNotFound(false);
     setError('');
+  }, [plate]);
+  useEffect(() => {
+    if (!plate) return;
     fetchVehicleLookup(plate)
       .then(setResult)
       .catch((e) => {
         if (e.message.includes('Không tìm thấy')) setNotFound(true);
         else setError(e.message);
       });
-  }, [plate]);
+  }, [plate, dataVersion]);
 
   function onSubmit(e) {
     e.preventDefault();
@@ -54,7 +60,7 @@ export default function PlateLookup() {
       )}
 
       {result && (
-        <div style={{ display: 'grid', gridTemplateColumns: '320px 1fr', gap: 16, alignItems: 'start' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: '320px minmax(0, 1fr)', gap: 16, alignItems: 'start' }}>
           <div className="card">
             <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, marginBottom: 4 }}>
               <h2 style={{ margin: 0 }}>{result.vehicle.plate_number}</h2>
@@ -95,30 +101,9 @@ export default function PlateLookup() {
             />
           </div>
 
-          <div className="card">
-            <h4>Lịch sử bảo dưỡng · sửa chữa gần đây</h4>
-            {result.recent_records.length === 0 && <div style={{ fontSize: 13, fontStyle: 'italic', color: '#9aa1ab' }}>Chưa có lịch sử cho phương tiện này.</div>}
-            <div style={{ display: 'flex', flexDirection: 'column' }}>
-              {result.recent_records.map((r) => (
-                <div key={r.id} style={{ display: 'flex', gap: 14 }}>
-                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', flex: 'none' }}>
-                    <span style={{ width: 32, height: 32, borderRadius: '50%', background: '#eef4ff', display: 'grid', placeItems: 'center' }}>
-                      <i className="ph-duotone ph-wrench" style={{ fontSize: 15, color: '#3b82f6' }} />
-                    </span>
-                    <span style={{ flex: 1, width: 2, background: '#eef0f3', margin: '2px 0' }} />
-                  </div>
-                  <div style={{ flex: 1, paddingBottom: 16 }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}>
-                      <span style={{ font: '600 13.5px var(--font-heading)' }}>{r.work_type} — {r.detail || r.maintenance_category || ''}</span>
-                      <span style={{ fontSize: 12, fontWeight: 600, color: '#e5484d', whiteSpace: 'nowrap' }}>{r.cost != null ? fmtVnd(r.cost) : ''}</span>
-                    </div>
-                    <div style={{ fontSize: 11.5, color: '#9aa1ab' }}>
-                      {fmtDate(r.entry_date)} · {r.garage}
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 16, minWidth: 0 }}>
+            <MaintenanceCycles records={result.recent_records} />
+            <RecordTimeline records={result.recent_records} />
           </div>
         </div>
       )}

@@ -45,9 +45,16 @@ export function scheduleStatusMeta(status) {
   return SCHEDULE_STATUS_META[status] || SCHEDULE_STATUS_META.ok;
 }
 
+// Quy chuẩn hiển thị: số/tiền dạng #.### (dấu chấm ngăn hàng nghìn), ngày dạng dd/mm/yyyy.
 export function fmtInt(n) {
   if (n === null || n === undefined) return '-';
   return new Intl.NumberFormat('vi-VN').format(n);
+}
+
+// Số lẻ (giờ, trung bình...) — dấu phẩy thập phân để không nhầm với dấu chấm hàng nghìn.
+export function fmtDecimal(n, digits = 1) {
+  if (n === null || n === undefined) return '-';
+  return new Intl.NumberFormat('vi-VN', { maximumFractionDigits: digits }).format(n);
 }
 
 export function fmtVnd(n) {
@@ -64,6 +71,9 @@ export function fmtDate(value) {
   if (!value) return '-';
   const m = String(value).match(/^(\d{4})-(\d{2})-(\d{2})/);
   if (m) return `${m[3]}/${m[2]}/${m[1]}`;
+  // Sheet đôi khi gõ tay "d/m/yyyy" — bổ sung số 0 cho đủ dd/mm/yyyy.
+  const vn = String(value).trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if (vn) return `${vn[1].padStart(2, '0')}/${vn[2].padStart(2, '0')}/${vn[3]}`;
   const d = new Date(value);
   if (Number.isNaN(d.getTime())) return String(value);
   return new Intl.DateTimeFormat('en-GB', { timeZone: HANOI_TZ, day: '2-digit', month: '2-digit', year: 'numeric' }).format(d);
@@ -86,7 +96,7 @@ export function lastMonths(arr, n = 6) {
 
 export function fmtMonthLabel(label) {
   const [year, month] = String(label).split('-');
-  return month && year ? `${month}-${year}` : label;
+  return month && year ? `${month}/${year}` : label;
 }
 
 export function healthBand(score) {

@@ -6,6 +6,7 @@ import Donut from '../components/Donut';
 import ProportionBar from '../components/ProportionBar';
 import Bars from '../components/Bars';
 import Loading from '../components/Loading';
+import { useDataVersion } from '../dataVersion';
 
 function ageBucket(year) {
   if (!year) return 'Không rõ';
@@ -32,9 +33,10 @@ export default function FleetOverview() {
   const [vehicles, setVehicles] = useState(null);
   const [error, setError] = useState('');
 
+  const dataVersion = useDataVersion();
   useEffect(() => {
     fetchVehicles().then(setVehicles).catch((e) => setError(e.message));
-  }, []);
+  }, [dataVersion]);
 
   if (error) return <div style={{ color: '#e5484d' }}>Lỗi tải dữ liệu: {error}</div>;
   if (!vehicles) return <Loading />;

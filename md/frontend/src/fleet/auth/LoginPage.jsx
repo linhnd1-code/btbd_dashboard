@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import '../../styles/fleet-theme.css';
 import { useAuth } from './AuthContext';
+import { IS_VAULT } from '../staticSnapshot';
 
 export default function LoginPage() {
   const { login } = useAuth();
@@ -43,13 +44,14 @@ export default function LoginPage() {
         </div>
 
         <div className="field">
-          <label>Email công ty</label>
+          <label>{IS_VAULT ? 'Tên đăng nhập' : 'Email công ty'}</label>
           <input
             className="input"
-            type="email"
+            type={IS_VAULT ? 'text' : 'email'}
+            autoComplete="username"
             required
             autoFocus
-            placeholder="ten.ban@ghn.vn"
+            placeholder={IS_VAULT ? 'Mã đăng nhập' : 'ten.ban@ghn.vn'}
             value={email}
             onChange={(e) => setEmail(e.target.value)}
           />
@@ -65,9 +67,11 @@ export default function LoginPage() {
           {submitting ? 'Đang đăng nhập...' : 'Đăng nhập'}
         </button>
 
-        <div style={{ textAlign: 'center', fontSize: 12.5 }}>
-          Chưa có tài khoản? <Link to="/fleet/register">Đăng ký bằng email @ghn.vn</Link>
-        </div>
+        {!IS_VAULT && (
+          <div style={{ textAlign: 'center', fontSize: 12.5 }}>
+            Chưa có tài khoản? <Link to="/fleet/register">Đăng ký bằng email @ghn.vn</Link>
+          </div>
+        )}
       </form>
     </div>
   );

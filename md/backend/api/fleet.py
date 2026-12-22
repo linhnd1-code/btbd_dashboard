@@ -1,3 +1,5 @@
+from datetime import date
+
 from core.database import get_db
 from core.security import get_current_user, require_roles
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -8,6 +10,7 @@ from schemas.fleet import (
     FleetAlertsOut,
     FleetStatsOut,
     HealthScoreOut,
+    IdleVehicleOut,
     MaintenanceRecordCreateIn,
     MaintenanceRecordListOut,
     MaintenanceRecordOut,
@@ -247,13 +250,95 @@ def get_repair_track(db: Session = Depends(get_db)):
 
 @router.get("/reports")
 def get_reports(
-    period: str = Query("week", pattern="^(week|month)$"), db: Session = Depends(get_db)
+    period: str = Query("week", pattern="^(week|month|range)$"),
+    start_date: date | None = None,
+    end_date: date | None = None,
+    db: Session = Depends(get_db),
 ):
+    if period == "range" and (not start_date or not end_date or start_date > end_date):
+        raise HTTPException(
+            status_code=422,
+            detail="Báo cáo theo khoảng ngày cần ngày bắt đầu/kết thúc hợp lệ.",
+        )
     try:
-        rows = fleet_service.get_reports(db, period)
+        rows = fleet_service.get_reports(db, period, start_date, end_date)
         return {"status": "success", "message": "OK", "data": rows}
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Không lấy được báo cáo: {exc}")
+
+
+@router.get("/weekly-snapshots")
+def get_weekly_snapshots(db: Session = Depends(get_db)):
+    try:
+        return {
+            "status": "success",
+            "message": "OK",
+            "data": fleet_service.get_weekly_fleet_snapshots(db),
+        }
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"Không lấy được số chốt theo tuần: {exc}"
+        )
+
+
+@router.post("/weekly-snapshots/rerun")
+def rerun_weekly_snapshot(
+    db: Session = Depends(get_db),
+    _current_user=Depends(require_roles("admin", "manager")),
+):
+    try:
+        data = fleet_service.ensure_weekly_fleet_snapshot(db, allow_backfill=True)
+        message = (
+            f"Đã chốt bù cho tuần {data['created_week']}."
+            if data["created_week"]
+            else f"Tuần {data['target_week']} đã có số chốt, không bị ghi đè."
+        )
+        return {
+            "status": "success",
+            "message": message,
+            "data": data,
+        }
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"Không chạy lại việc chốt số: {exc}"
+        )
+
+
+@router.get("/monthly-snapshots")
+def get_monthly_snapshots(db: Session = Depends(get_db)):
+    try:
+        return {
+            "status": "success",
+            "message": "OK",
+            "data": fleet_service.get_monthly_fleet_snapshots(db),
+        }
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"Không lấy được số chốt theo tháng: {exc}"
+        )
+
+
+@router.post("/monthly-snapshots/rerun")
+def rerun_monthly_snapshot(
+    db: Session = Depends(get_db),
+    _current_user=Depends(require_roles("admin", "manager")),
+):
+    try:
+        data = fleet_service.ensure_monthly_fleet_snapshot(db, allow_backfill=True)
+        message = (
+            f"Đã chốt bù cho tháng {data['created_month']}."
+            if data["created_month"]
+            else f"Tháng {data['target_month']} đã có số chốt, không bị ghi đè."
+        )
+        return {
+            "status": "success",
+            "message": message,
+            "data": data,
+        }
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"Không chạy lại việc chốt số tháng: {exc}"
+        )
 
 
 @router.post("/records", status_code=201)
@@ -287,6 +372,21 @@ def get_performance(db: Session = Depends(get_db)):
     except Exception as exc:
         raise HTTPException(
             status_code=500, detail=f"Không lấy được hiệu suất đội xe: {exc}"
+        )
+
+
+@router.get("/idle-vehicles")
+def get_idle_vehicles(db: Session = Depends(get_db)):
+    try:
+        rows = fleet_service.get_idle_vehicles(db)
+        return {
+            "status": "success",
+            "message": "OK",
+            "data": [IdleVehicleOut(**r) for r in rows],
+        }
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"Không lấy được danh sách xe nằm lâu: {exc}"
         )
 
 

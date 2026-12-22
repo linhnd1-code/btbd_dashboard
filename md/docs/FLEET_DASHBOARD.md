@@ -78,8 +78,30 @@ nhiên liệu, uptime động cơ), tính năng đó không hiển thị hoặc 
 - **So sánh đội xe** (`/so-sanh-doi-xe`): xếp hạng toàn đội theo bộ phận/hãng xe, 4
   bảng Top 20 (chi phí, số lần sửa chữa, chi phí/km — có ghi rõ là ước tính trọn đời
   xe theo ODO hiện tại, giờ nằm xưởng).
-- **Báo cáo** (`/bao-cao`): theo tuần/tháng, xem toàn bộ lịch sử (không giới hạn 6
-  tháng như Tổng quan).
+- **Báo cáo** (`/bao-cao`): đầu trang tổng quan đội xe theo hãng, bộ phận quản lý và
+  đội xe (đếm biển số duy nhất, có dòng tổng số xe; kỳ tuần đã chốt dùng snapshot,
+  còn tháng/khoảng ngày dùng dữ liệu hiện tại); tổng quan chi phí/lượt;
+  ngay sau tổng quan báo cáo có biểu đồ trạng thái hoạt động xe và danh sách xe không hoạt động,
+  gồm thông tin xe và lý do theo trạng thái trong dữ liệu;
+  bảng hạng mục có thể mở danh sách chi tiết; xuất CSV có thể mở bằng Excel. Chọn
+  tuần, tháng hoặc khoảng ngày để xem so sánh 4 kỳ, bảng tổng chi phí theo hạng mục,
+  bảng tổng chi phí theo gara/nhà cung cấp có phát sinh chi phí trong ít nhất một kỳ so sánh và
+  chi phí bảo dưỡng/sửa chữa bình quân trên mỗi xe có phát sinh đúng hạng mục đó.
+  Biểu đồ số lượt theo hạng mục đã được bỏ; biểu đồ chi phí vẫn được giữ lại.
+  Cả tuần lẫn tháng đều được xác định theo ngày xe ra xưởng (ngày hoàn thành sửa chữa);
+  tuần dùng tuần ISO của ngày này, tháng dùng tháng của ngày này. Khoảng ngày bao gồm
+  cả hai ngày đã chọn. Chi phí lấy từ cột O và tính toàn bộ khoản có trong Sheet, bao gồm
+  cả ghi chú "Hư hỏng dọc đường" và "Chống dột"; hai nhóm này vẫn được phân loại riêng.
+  Báo cáo có bảng xe bảo dưỡng trong kỳ (ODO, định mức, độ lệch và kết quả kiểm tra),
+  danh sách xe hiện trễ bảo dưỡng kèm số km vượt mốc và chỉ báo tăng/giảm theo phần
+  trăm so với kỳ liền trước. Các biểu đồ chi phí xếp hai biểu đồ mỗi hàng; dữ liệu nền
+  làm mới định kỳ mà không xóa nội dung đang xem hoặc đưa vị trí cuộn về đầu trang.
+  Quy mô đội xe và trạng thái hoạt động (kèm danh sách xe không hoạt động) được chốt
+  thành snapshot lúc 24:00 thứ Hai theo giờ Hà Nội cho tuần ISO vừa kết thúc; snapshot
+  đã có không bị ghi đè. Admin/Quản lý có thể chạy chốt bù cho tuần gần nhất chưa có
+  snapshot. Nút xuất trên thanh đầu trang đổi thành “Xuất PDF báo cáo” ở trang Báo cáo;
+  thao tác này mở hộp thoại in của trình duyệt để chọn “Save as PDF” và lưu toàn bộ
+  trang theo kỳ đang chọn. Ở các trang khác, nút vẫn xuất dữ liệu đội xe như trước.
 - **AI & Analytics** (`/ai-analytics`): cảnh báo tổng hợp **rule-based**, khai báo rõ
   không phải AI/machine learning (xem mục 4).
 - **Cài đặt** (`/cai-dat`): 3 ngưỡng cấu hình thật, áp dụng ngay toàn hệ thống —
@@ -92,6 +114,9 @@ nhiên liệu, uptime động cơ), tính năng đó không hiển thị hoặc 
 - **Quét biển số bằng camera**: OCR thật chạy trên trình duyệt (`tesseract.js`, không
   gửi ảnh lên server), có khung dẫn để canh biển số.
 - **Tìm bằng giọng nói**: Web Speech API thật của trình duyệt (Chrome/Edge).
+- **Trợ lý tra cứu đội xe**: chat nổi trong ứng dụng, nhận câu hỏi tiếng Việt kèm biển số,
+  tra thông tin xe, lịch bảo dưỡng, giấy tờ, điểm sức khỏe và lịch sử BD/SC từ dữ liệu hiện có.
+  Nội dung được xử lý nội bộ theo quy tắc, không gửi biển số/hồ sơ lên dịch vụ AI bên ngoài.
 - Kết quả điều hướng tới trang Tra cứu biển số (`/tra-cuu`) hoặc Hồ sơ chi tiết xe.
 
 ## 4. Công thức & logic quan trọng (đều rule-based, không phải AI/ML)
@@ -124,7 +149,8 @@ lịch sử theo ngày để tính delta thật — làm giả sẽ vi phạm ng
 `stats`, `records` (GET/POST), `alerts`, `vehicles`, `documents`,
 `maintenance-schedule`, `vehicle/{plate}`, `settings` (GET/PUT), `health-scores`,
 `smart-alerts`, `roadside-incidents`, `overview-extra`, `maintenance-track`,
-`repair-track`, `reports`, `performance`, `compare`, `sync` (POST), `sync-status`.
+`repair-track`, `reports`, `weekly-snapshots` (GET/POST rerun), `performance`,
+`compare`, `sync` (POST), `sync-status`.
 
 ## 6. Hạn chế đã biết (minh bạch, chưa xử lý)
 

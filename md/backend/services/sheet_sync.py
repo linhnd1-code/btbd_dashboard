@@ -21,6 +21,7 @@ EXPORT_URL = f"https://docs.google.com/spreadsheets/d/{SHEET_ID}/export?format=x
 SHEET_MAINTENANCE_LOG = "Lịch sử Bảo dưỡng - sửa chữa"
 SHEET_VEHICLES = "Data xe"
 SHEET_MAINTENANCE_STATUS = "Data BTBD"
+SHEET_VEHICLE_USAGE = "Hiệu suất sử dụng xe"
 
 LAST_SYNC_STATUS: dict = {
     "synced_at": None,
@@ -131,41 +132,95 @@ def parse_maintenance_records(ws) -> list[dict]:
     return records
 
 
+# Sheet "Data xe" hay được chèn/bớt cột (lỗi thật 2026-11: lệch cột khiến toàn bộ hạn giấy tờ
+# và ODO đọc nhầm cột khác) — nên dò cột theo TÊN TIÊU ĐỀ, không theo vị trí. Mỗi trường liệt kê
+# các tên tiêu đề có thể gặp (đã chuẩn hoá: chữ thường, gộp khoảng trắng/xuống dòng). Tiêu đề trùng
+# tên thì lấy cột ĐẦU TIÊN, trừ các trường trong VEHICLE_LAST_MATCH_FIELDS lấy cột CUỐI — "Đội xe"
+# đầu tiên (cột AD) chỉ lặp lại "Quản lý", cột "Đội xe" thật nằm sau (AQ, khớp 100% sheet Hiệu suất).
+VEHICLE_COLUMNS = {
+    "status": ["tình trạng"],
+    "plate_number": ["biển số"],
+    "load_capacity": ["tải trọng"],
+    "brand": ["hãng xe"],
+    "vehicle_model": ["model"],
+    "manufacture_year": ["năm sx"],
+    "manager_unit": ["quản lý"],
+    "fleet_team": ["đội xe"],
+    "lifespan_year": ["niên hạn"],
+    "operation_date": ["ngày hoạt động"],
+    "years_used": ["năm đã sd"],
+    "registration_number": ["số giấy đăng ký"],
+    "registration_date": ["ngày cấp đăng kí", "ngày cấp đăng ký"],
+    "chassis_number": ["số khung"],
+    "engine_number": ["số máy"],
+    "inspection_code": ["mã đăng kiểm"],
+    "management_number": ["số quản lý"],
+    "receipt_date": ["ngày nhận xe"],
+    "inspection_expiry": ["hạn đăng kiểm"],
+    "road_fee_expiry": ["hạn phí đ. bộ", "hạn phí đường bộ"],
+    "registration_expiry": ["hạn giấy thế chấp", "hạn giấy đăng ký"],
+    "civil_insurance_expiry": ["hạn bh dân sự"],
+    "physical_insurance_expiry": ["hạn bh vật chất"],
+    "decal_expiry": ["hạn phù hiệu"],
+    "odo": ["số odo"],
+    "insurance_provider": ["ncc bảo hiểm"],
+}
+VEHICLE_INT_FIELDS = {"manufacture_year", "odo"}
+VEHICLE_DATETIME_FIELDS = {"operation_date"}
+VEHICLE_LAST_MATCH_FIELDS = {"fleet_team"}
+VEHICLE_REQUIRED_FIELDS = {"plate_number", "status", "inspection_expiry", "odo"}
+
+
+def _normalize_header(value) -> str:
+    return " ".join(str(value or "").split()).lower()
+
+
+def _locate_columns(
+    header_row, spec: dict[str, list[str]], last_match: set[str] = frozenset()
+) -> dict[str, int]:
+    first_index: dict[str, int] = {}
+    last_index: dict[str, int] = {}
+    for i, value in enumerate(header_row):
+        first_index.setdefault(_normalize_header(value), i)
+        last_index[_normalize_header(value)] = i
+    located = {}
+    for field, aliases in spec.items():
+        index = last_index if field in last_match else first_index
+        for alias in aliases:
+            if alias in index:
+                located[field] = index[alias]
+                break
+    return located
+
+
 def parse_vehicles(ws) -> list[dict]:
-    vehicles = []
-    for row in ws.iter_rows(min_row=2, values_only=True):
-        if not row or len(row) < 39 or not row[1]:
-            continue
-        vehicles.append(
-            {
-                "plate_number": _to_str(row[1]),
-                "status": _to_str(row[0]),
-                "load_capacity": _to_str(row[2]),
-                "brand": _to_str(row[3]),
-                "vehicle_model": _to_str(row[4]),
-                "manufacture_year": _to_int(row[5]),
-                "manager_unit": _to_str(row[6]),
-                "fleet_team": _to_str(row[7]),
-                "lifespan_year": _to_str(row[8]),
-                "operation_date": _to_datetime(row[9]),
-                "years_used": _to_str(row[10]),
-                "registration_number": _to_str(row[11]),
-                "registration_date": _to_str(row[12]),
-                "chassis_number": _to_str(row[13]),
-                "engine_number": _to_str(row[14]),
-                "inspection_code": _to_str(row[27]),
-                "management_number": _to_str(row[28]),
-                "receipt_date": _to_str(row[29]),
-                "inspection_expiry": _to_str(row[32]),
-                "road_fee_expiry": _to_str(row[33]),
-                "registration_expiry": _to_str(row[34]),
-                "civil_insurance_expiry": _to_str(row[35]),
-                "physical_insurance_expiry": _to_str(row[36]),
-                "decal_expiry": _to_str(row[37]),
-                "odo": _to_int(row[38]),
-                "insurance_provider": _to_str(row[39]) if len(row) > 39 else None,
-            }
+    rows = ws.iter_rows(values_only=True)
+    columns = _locate_columns(
+        next(rows, ()), VEHICLE_COLUMNS, VEHICLE_LAST_MATCH_FIELDS
+    )
+    missing = VEHICLE_REQUIRED_FIELDS - columns.keys()
+    if missing:
+        # Thiếu cột bắt buộc = Sheet đổi tiêu đề — huỷ đồng bộ còn hơn ghi dữ liệu sai vào DB.
+        raise ValueError(
+            f"Sheet '{SHEET_VEHICLES}' thiếu cột: {', '.join(sorted(missing))}"
         )
+
+    vehicles = []
+    for row in rows:
+        if not row:
+            continue
+        cell = {f: (row[i] if i < len(row) else None) for f, i in columns.items()}
+        if not cell.get("plate_number"):
+            continue
+        vehicle = {f: None for f in VEHICLE_COLUMNS}
+        for field, value in cell.items():
+            if field in VEHICLE_INT_FIELDS:
+                vehicle[field] = _to_int(value)
+            elif field in VEHICLE_DATETIME_FIELDS:
+                vehicle[field] = _to_datetime(value)
+            else:
+                vehicle[field] = _to_str(value)
+        vehicles.append(vehicle)
     return vehicles
 
 
@@ -202,11 +257,35 @@ def parse_maintenance_status(ws) -> list[dict]:
     return statuses
 
 
+def parse_vehicle_usage(ws) -> list[dict]:
+    usage = []
+    for row in ws.iter_rows(min_row=2, values_only=True):
+        if not row or len(row) < 11 or not row[1]:
+            continue
+        usage.append(
+            {
+                "plate_number": _to_str(row[1]),
+                "status": _to_str(row[0]),
+                "load_capacity": _to_str(row[2]),
+                "brand": _to_str(row[3]),
+                "manufacture_year": _to_int(row[4]),
+                "manager_unit": _to_str(row[5]),
+                "odo": _to_int(row[6]),
+                "odo_update_date": _to_datetime(row[7]),
+                "fleet_team": _to_str(row[8]),
+                "idle_days": _to_int(row[9]),
+                "usage_status": _to_str(row[10]),
+            }
+        )
+    return usage
+
+
 def sync_from_sheet(db) -> dict:
     """Tải trực tiếp từ Google Sheet (link công khai) và nạp lại toàn bộ 3 bảng dữ liệu."""
     from models.maintenance_record import MaintenanceRecord
     from models.vehicle import Vehicle
     from models.vehicle_maintenance_status import VehicleMaintenanceStatus
+    from models.vehicle_usage import VehicleUsage
 
     # BẢO VỆ DỮ LIỆU — lỗi thật đã xảy ra (2026-08-12): Google đôi khi trả về file xlsx bị
     # rút gọn/lỗi (nghi do sheet đã phình to ~14.500 dòng, bị polling mỗi 60s). openpyxl vẫn mở
@@ -214,13 +293,19 @@ def sync_from_sheet(db) -> dict:
     # (lần gọi tay ngay sau đó thường ra đủ dữ liệu), nên thử lại vài lần trước khi bỏ cuộc, và
     # dù thử lại hết vẫn không đủ thì HUỶ đồng bộ (raise) trước khi đụng tới DB — tuyệt đối không
     # DELETE + INSERT bằng dữ liệu rác, vì 1 lần tải hỏng từng xoá sạch dữ liệu thật đang có.
-    records, vehicles, statuses = [], [], []
+    records, vehicles, statuses, usage = [], [], [], None
     failure_reason = None
     for attempt in range(1, MAX_FETCH_ATTEMPTS + 1):
         workbook = fetch_workbook()
         records = parse_maintenance_records(workbook[SHEET_MAINTENANCE_LOG])
         vehicles = parse_vehicles(workbook[SHEET_VEHICLES])
         statuses = parse_maintenance_status(workbook[SHEET_MAINTENANCE_STATUS])
+        # Sheet mới thêm (2026-11) — thiếu thì bỏ qua, không làm hỏng đồng bộ 3 sheet chính.
+        usage = (
+            parse_vehicle_usage(workbook[SHEET_VEHICLE_USAGE])
+            if SHEET_VEHICLE_USAGE in workbook.sheetnames
+            else None
+        )
 
         if (
             len(vehicles) >= MIN_EXPECTED_VEHICLES
@@ -252,12 +337,17 @@ def sync_from_sheet(db) -> dict:
         db.bulk_insert_mappings(Vehicle, vehicles)
     if statuses:
         db.bulk_insert_mappings(VehicleMaintenanceStatus, statuses)
+    if usage is not None:
+        db.query(VehicleUsage).delete()
+        if usage:
+            db.bulk_insert_mappings(VehicleUsage, usage)
     db.commit()
 
     result = {
         "records": len(records),
         "vehicles": len(vehicles),
         "statuses": len(statuses),
+        "usage": len(usage) if usage is not None else None,
         "synced_at": now_hanoi().isoformat(),
     }
     LAST_SYNC_STATUS.update(result)

@@ -6,14 +6,16 @@ import Gauge from '../components/Gauge';
 import Tag from '../components/Tag';
 import DataTable from '../components/DataTable';
 import Loading from '../components/Loading';
+import { useDataVersion } from '../dataVersion';
 
 export default function HealthScore() {
   const [rows, setRows] = useState(null);
   const [error, setError] = useState('');
 
+  const dataVersion = useDataVersion();
   useEffect(() => {
     fetchHealthScores().then(setRows).catch((e) => setError(e.message));
-  }, []);
+  }, [dataVersion]);
 
   if (error) return <div style={{ color: '#e5484d' }}>Lỗi tải dữ liệu: {error}</div>;
   if (!rows) return <Loading />;

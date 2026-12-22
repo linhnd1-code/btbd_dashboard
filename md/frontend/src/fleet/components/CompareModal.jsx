@@ -4,6 +4,7 @@ import { fmtInt, vehicleStatusMeta } from '../theme';
 import { useFleet } from '../FleetContext';
 import Tag from './Tag';
 import DataTable from './DataTable';
+import { useDataVersion } from '../dataVersion';
 
 export default function CompareModal() {
   const { compareOpen, setCompareOpen, compareSel, toggleCompare } = useFleet();
@@ -11,6 +12,7 @@ export default function CompareModal() {
   const [rows, setRows] = useState(null);
   const [error, setError] = useState('');
 
+  const dataVersion = useDataVersion();
   useEffect(() => {
     if (compareOpen && !vehicles) {
       fetchVehicles().then(setVehicles).catch((e) => setError(e.message));
@@ -23,7 +25,7 @@ export default function CompareModal() {
       return;
     }
     fetchCompare(compareSel).then(setRows).catch((e) => setError(e.message));
-  }, [compareSel]);
+  }, [compareSel, dataVersion]);
 
   if (!compareOpen) return null;
 
@@ -62,7 +64,7 @@ export default function CompareModal() {
               { key: 'plate_number', label: 'Biển số' },
               { key: 'model', label: 'Hãng/Model', render: (r) => `${r.brand || ''} ${r.vehicle_model || ''}`.trim() },
               { key: 'odo', label: 'Odo', align: 'right', render: (r) => fmtInt(r.odo) },
-              { key: 'repair_count', label: 'Lượt SC', align: 'right' },
+              { key: 'repair_count', label: 'Lượt SC', align: 'right', render: (r) => fmtInt(r.repair_count) },
               { key: 'total_cost', label: 'Chi phí', align: 'right', render: (r) => fmtInt(r.total_cost) + ' đ' },
               { key: 'score', label: 'Điểm', align: 'right' },
               {

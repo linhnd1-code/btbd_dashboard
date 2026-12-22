@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { fetchSmartAlerts } from '../api';
 import Loading from '../components/Loading';
+import { useDataVersion } from '../dataVersion';
 
 const SEVERITY_META = {
   critical: { color: '#e5484d', icon: 'warning-diamond', label: 'Nghiêm trọng' },
@@ -12,9 +13,10 @@ export default function SmartAlerts() {
   const [alerts, setAlerts] = useState(null);
   const [error, setError] = useState('');
 
+  const dataVersion = useDataVersion();
   useEffect(() => {
     fetchSmartAlerts().then(setAlerts).catch((e) => setError(e.message));
-  }, []);
+  }, [dataVersion]);
 
   if (error) return <div style={{ color: '#e5484d' }}>Lỗi tải dữ liệu: {error}</div>;
   if (!alerts) return <Loading />;

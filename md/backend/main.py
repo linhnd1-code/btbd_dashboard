@@ -1,5 +1,6 @@
 import asyncio
 import secrets
+from datetime import timedelta
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -21,14 +22,19 @@ import models.maintenance_record  # noqa: F401,E402
 # noqa đặt ở dòng đóng ")" sẽ không còn tác dụng cho lỗi báo ở dòng "from x import (" phía trên.
 import models.vehicle  # noqa: F401,E402
 import models.vehicle_maintenance_status  # noqa: F401,E402
+import models.vehicle_usage  # noqa: F401,E402
+import models.weekly_snapshot  # noqa: F401,E402
+import models.monthly_snapshot  # noqa: F401,E402
+from api import public as public_api  # noqa: E402
 from api.auth import router as auth_router  # noqa: E402
 from api.fleet import router as fleet_router  # noqa: E402
 from api.routes import router as api_router  # noqa: E402
 from api.upload import router as upload_router  # noqa: E402
 from core.config import settings  # noqa: E402
-from core.database import SessionLocal, engine  # noqa: E402
+from core.database import Base, SessionLocal, engine  # noqa: E402
 from core.migrate import run_startup_migrations  # noqa: E402
 from core.security import get_password_hash  # noqa: E402
+from core.timezone import now_hanoi  # noqa: E402
 from fastapi import FastAPI  # noqa: E402
 from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
 from fastapi.responses import FileResponse  # noqa: E402
@@ -36,7 +42,7 @@ from fastapi.staticfiles import StaticFiles  # noqa: E402
 from models.audit import Base as AuditBase  # noqa: E402
 from models.user import Base as UserBase  # noqa: E402
 from models.user import User  # noqa: E402
-from services import sheet_sync  # noqa: E402
+from services import fleet_service, sheet_sync  # noqa: E402
 
 SHEET_SYNC_INTERVAL_SECONDS = 60
 ADMIN_SEED_EMAIL = "linhnd1@ghn.vn"
@@ -44,6 +50,7 @@ ADMIN_SEED_EMAIL = "linhnd1@ghn.vn"
 # Khởi tạo các bảng Database (Users, Audit_Logs, và dữ liệu đội xe)
 UserBase.metadata.create_all(bind=engine)
 AuditBase.metadata.create_all(bind=engine)
+Base.metadata.create_all(bind=engine)
 # create_all() ở trên chỉ tạo bảng MỚI — bảng "users" tạo từ trước khi thêm 3 cột
 # (full_name/status/must_change_password) cần ALTER TABLE riêng, xem core/migrate.py.
 run_startup_migrations(engine)
@@ -104,17 +111,35 @@ app.add_middleware(
 app.include_router(auth_router, prefix="/api/v1/auth", tags=["Authentication"])
 app.include_router(upload_router, prefix="/api/v1/upload", tags=["File Upload"])
 app.include_router(fleet_router, prefix="/api/v1/fleet", tags=["Fleet"])
+app.include_router(
+    public_api.router, prefix="/api/v1/public", tags=["Public (read-only)"]
+)
 app.include_router(api_router, prefix="/api/v1", tags=["General"])
 
 
 def _sync_from_sheet_blocking() -> None:
     db = SessionLocal()
     try:
-        sheet_sync.sync_from_sheet(db)
-        print(f"[sheet_sync] Đồng bộ thành công: {sheet_sync.LAST_SYNC_STATUS}")
-    except Exception as exc:
-        sheet_sync.record_sync_error(str(exc))
-        print(f"[sheet_sync] Lỗi đồng bộ tự động: {exc}")
+        try:
+            fleet_service.ensure_weekly_fleet_snapshot(db)
+        except Exception as exc:
+            print(f"[weekly_snapshot] Lỗi chốt số theo tuần: {exc}")
+        try:
+            fleet_service.ensure_monthly_fleet_snapshot(db)
+        except Exception as exc:
+            print(f"[monthly_snapshot] Lỗi chốt số theo tháng: {exc}")
+        try:
+            sheet_sync.sync_from_sheet(db)
+            print(f"[sheet_sync] Đồng bộ thành công: {sheet_sync.LAST_SYNC_STATUS}")
+        except Exception as exc:
+            sheet_sync.record_sync_error(str(exc))
+            print(f"[sheet_sync] Lỗi đồng bộ tự động: {exc}")
+            if public_api.has_snapshot():
+                return  # DB không đổi — giữ bản công khai đã có, khỏi tính lại
+        try:
+            public_api.rebuild_snapshot(db)
+        except Exception as exc:
+            print(f"[public_snapshot] Lỗi tính dữ liệu công khai: {exc}")
     finally:
         db.close()
 
@@ -126,9 +151,34 @@ async def _periodic_sheet_sync() -> None:
         await asyncio.sleep(SHEET_SYNC_INTERVAL_SECONDS)
 
 
+def _create_weekly_snapshot_blocking() -> None:
+    db = SessionLocal()
+    try:
+        fleet_service.ensure_weekly_fleet_snapshot(db)
+    except Exception as exc:
+        print(f"[weekly_snapshot] Lỗi chốt số theo tuần: {exc}")
+    finally:
+        db.close()
+
+
+async def _weekly_snapshot_scheduler() -> None:
+    loop = asyncio.get_running_loop()
+    while True:
+        now = now_hanoi()
+        days_until_sunday = (6 - now.weekday()) % 7
+        next_run = now.replace(hour=23, minute=59, second=0, microsecond=0) + timedelta(
+            days=days_until_sunday
+        )
+        if next_run <= now:
+            next_run += timedelta(days=7)
+        await asyncio.sleep((next_run - now).total_seconds())
+        await loop.run_in_executor(None, _create_weekly_snapshot_blocking)
+
+
 @app.on_event("startup")
 async def start_periodic_sheet_sync() -> None:
     asyncio.create_task(_periodic_sheet_sync())
+    asyncio.create_task(_weekly_snapshot_scheduler())
 
 
 # Production (Render...): frontend đã build tĩnh (`npm run build` -> frontend/dist/) được chính

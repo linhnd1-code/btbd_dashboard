@@ -7,6 +7,7 @@ import Loading from '../components/Loading';
 import DataTable from '../components/DataTable';
 import PlateLink from '../components/PlateLink';
 import MaintenanceSchedule from './MaintenanceSchedule';
+import { useDataVersion } from '../dataVersion';
 
 const COMPLIANCE_COLORS = { 'Đúng định mức': '#16a34a', 'Sai định mức': '#e5484d', 'Chưa kiểm tra': '#9aa1ab' };
 
@@ -45,9 +46,10 @@ export default function MaintenanceTrack() {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
 
+  const dataVersion = useDataVersion();
   useEffect(() => {
     fetchMaintenanceTrack().then(setData).catch((e) => setError(e.message));
-  }, []);
+  }, [dataVersion]);
 
   if (error) return <div style={{ color: '#e5484d' }}>Lỗi tải dữ liệu: {error}</div>;
   if (!data) return <Loading />;

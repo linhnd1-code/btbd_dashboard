@@ -156,6 +156,11 @@ Tệp này đóng vai trò như một không gian ghi nhớ ngắn hạn và dà
       - Vercel: Root Directory = `md/frontend`, Framework = Vite (auto-detect), Build command `npm run build`, Output directory `dist`, Environment Variable `VITE_API_BASE_URL` = URL backend Render thật (lấy SAU khi Render deploy xong, vì Render tự sinh domain ngẫu nhiên nếu không đặt tên cố định).
     - **CHƯA XÁC NHẬN đã bấm deploy thật trên cả 2 nền tảng** — không tìm thấy link `*.onrender.com`/`*.vercel.app` nào được ghi lại ở bất kỳ đâu trong repo/hội thoại trước; đây mới là bước CHUẨN BỊ code, người dùng cần tự đăng nhập Render + Vercel bằng tài khoản của họ để bấm deploy (không tự làm thay được, cần OAuth GitHub của họ).
 
+  - **Cập nhật (2026-12-06) — Frontend đã lên Cloudflare Pages** (người dùng cung cấp, thay cho phương án Vercel ghi ngày 08-24):
+    - Link dashboard (đăng nhập): https://dashboardbtbdm12.pages.dev/fleet/login
+    - Link quản trị Cloudflare Pages (project `dashboardbtbdm12`): https://dash.cloudflare.com/dea197478a493719f9e7c421b73193cc/pages/view/dashboardbtbdm12
+    - CHƯA ghi nhận: backend đang chạy ở đâu (URL đặt cho `VITE_API_BASE_URL`), và cấu hình build trên Pages (root dir, build command). Repo local chưa có file cấu hình Cloudflare nào (`wrangler.toml`, `_redirects`) — nếu SPA bị 404 khi F5 link con thì cần thêm `public/_redirects` với dòng `/* /index.html 200` (tương đương `vercel.json`).
+
 ## 2. Quyết định Kiến trúc & Công nghệ (Key Decisions)
 - Áp dụng cấu trúc thư mục quy tắc phân tách như hình mẫu: chia nhỏ thành `core_principles`, `design`, `workflow`, `coding_style`, `tech_task`.
 - Ưu tiên tài liệu hóa rõ ràng trước khi đi vào code chi tiết.
@@ -173,3 +178,10 @@ Tệp này đóng vai trò như một không gian ghi nhớ ngắn hạn và dà
 - [ ] **[ĐANG LÀM]** Điền đầy đủ thông tin vào `CLAUDE.md` (Tên dự án, Tech Stack).
 - [ ] Hoàn thiện Giai đoạn 1 ROADMAP: CRUD API, Layout, Hiển thị dữ liệu.
 - [ ] Áp dụng bộ tài liệu vào phát triển các module thực tế.
+
+  - **Cập nhật (2026-12-23) — chốt số báo cáo theo kỳ và xuất PDF:**
+    - Trang Báo cáo giữ dữ liệu chi phí/số lượt theo kỳ báo cáo; hai mục "Trạng thái hoạt động xe" và "Quy mô đội xe" dùng snapshot chốt tuần/tháng.
+    - Tuần kết thúc vào Chủ Nhật: snapshot tuần chốt tại 24:00 Chủ Nhật, không ghi đè snapshot đã có.
+    - Tháng kết thúc vào ngày cuối tháng: snapshot tháng chốt tại 24:00 ngày cuối tháng, không ghi đè snapshot đã có.
+    - Nút Chạy lại chốt bù cho kỳ chưa có snapshot; có phân quyền Admin/Manager.
+    - Nút Xuất PDF báo cáo tải trực tiếp file PDF của dashboard theo kỳ đang chọn.

@@ -1,4 +1,5 @@
-import { BrowserRouter as Router, Routes, Route, Link, Outlet } from 'react-router-dom'
+import { BrowserRouter as Router, Routes, Route, Link, Outlet, Navigate } from 'react-router-dom'
+import { IS_STATIC, IS_VAULT } from './fleet/staticSnapshot'
 import Home from './pages/Home'
 import { AuthProvider } from './fleet/auth/AuthContext'
 import ProtectedRoute from './fleet/auth/ProtectedRoute'
@@ -45,14 +46,24 @@ function App() {
     <AuthProvider>
       <Router>
         <Routes>
-          <Route element={<FrameworkLayout />}>
-            <Route path="/" element={<Home />} />
-          </Route>
-
-          {/* Login/Đăng ký nằm NGOÀI FleetLayout — không có sidebar/topbar, và chính là nơi
-              duy nhất trong module Fleet không yêu cầu đã đăng nhập. */}
-          <Route path="/fleet/login" element={<LoginPage />} />
-          <Route path="/fleet/register" element={<RegisterPage />} />
+          {/* Bản xem tĩnh chỉ có module Fleet, không có đăng nhập — đưa thẳng vào dashboard. */}
+          {IS_STATIC ? (
+            <>
+              <Route path="/" element={<Navigate to="/fleet" replace />} />
+              <Route path="/fleet/login" element={IS_VAULT ? <LoginPage /> : <Navigate to="/fleet" replace />} />
+              <Route path="/fleet/register" element={<Navigate to={IS_VAULT ? '/fleet/login' : '/fleet'} replace />} />
+            </>
+          ) : (
+            <>
+              <Route element={<FrameworkLayout />}>
+                <Route path="/" element={<Home />} />
+              </Route>
+              {/* Login/Đăng ký nằm NGOÀI FleetLayout — không có sidebar/topbar, và chính là nơi
+                  duy nhất trong module Fleet không yêu cầu đã đăng nhập. */}
+              <Route path="/fleet/login" element={<LoginPage />} />
+              <Route path="/fleet/register" element={<RegisterPage />} />
+            </>
+          )}
 
           <Route
             path="/fleet"

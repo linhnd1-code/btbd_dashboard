@@ -225,3 +225,47 @@
   content: ''; position: absolute; left: -10px; top: 8px; bottom: 8px; width: 3px;
   border-radius: 0 3px 3px 0; background: var(--color-accent);
 }
+
+@media print {
+  @page { size: A4 portrait; margin: 10mm; }
+  body { background: #fff !important; }
+  .fleet-shell.report-print {
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    background: #fff !important;
+  }
+  .fleet-shell.report-print aside,
+  .fleet-shell.report-print header,
+  .fleet-shell.report-print > div > header + div,
+  .fleet-shell.report-print > section,
+  .fleet-shell.report-print > button,
+  .fleet-shell.report-print .report-page .seg,
+  .fleet-shell.report-print .report-page label,
+  .fleet-shell.report-print .report-actions,
+  .fleet-shell.report-print .report-page button {
+    display: none !important;
+  }
+  .fleet-shell.report-print > div {
+    display: block !important;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+  }
+  .fleet-shell.report-print main {
+    display: block !important;
+    height: auto !important;
+    overflow: visible !important;
+    padding: 0 !important;
+  }
+  .fleet-shell.report-print .report-page {
+    display: block !important;
+    padding: 0 !important;
+    max-width: none !important;
+  }
+  .fleet-shell.report-print .report-page .card {
+    box-shadow: none !important;
+  }
+  .fleet-shell.report-print .report-page table { break-inside: auto; }
+  .fleet-shell.report-print .report-page tr { break-inside: avoid; }
+}

@@ -18,6 +18,7 @@ import Bars from '../components/Bars';
 import GroupedBars from '../components/GroupedBars';
 import Loading from '../components/Loading';
 import { useFleet } from '../FleetContext';
+import { useDataVersion } from '../dataVersion';
 
 function LinkCard({ to, children }) {
   return (
@@ -42,6 +43,7 @@ export default function Overview() {
   const [schedule, setSchedule] = useState(null);
   const [error, setError] = useState('');
 
+  const dataVersion = useDataVersion();
   useEffect(() => {
     fetchFleetStats().then(setStats).catch((e) => setError(e.message));
     fetchFleetAlerts(12).then(setAlerts).catch((e) => setError(e.message));
@@ -52,14 +54,13 @@ export default function Overview() {
     fetchRepairTrack().then(setRepairTrack).catch((e) => setError(e.message));
     fetchDocuments().then(setDocuments).catch((e) => setError(e.message));
     fetchMaintenanceSchedule().then(setSchedule).catch((e) => setError(e.message));
-  }, []);
+  }, [dataVersion]);
 
   if (error) return <div style={{ color: '#e5484d' }}>Lỗi tải dữ liệu: {error}</div>;
   if (!stats || !alerts || !vehicles || !health || !smartAlerts || !extra || !repairTrack || !documents || !schedule) return <Loading />;
 
   const filteredVehicles = applyVehicleFilters(vehicles);
   const filteredPlates = new Set(filteredVehicles.map((v) => v.plate_number));
-
   const statusCounts = {};
   filteredVehicles.forEach((v) => {
     const key = v.status || 'Không rõ';

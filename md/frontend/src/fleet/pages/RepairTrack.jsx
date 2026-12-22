@@ -8,14 +8,16 @@ import DataTable from '../components/DataTable';
 import Loading from '../components/Loading';
 import PlateLink from '../components/PlateLink';
 import RepairLog from './RepairLog';
+import { useDataVersion } from '../dataVersion';
 
 export default function RepairTrack() {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
 
+  const dataVersion = useDataVersion();
   useEffect(() => {
     fetchRepairTrack().then(setData).catch((e) => setError(e.message));
-  }, []);
+  }, [dataVersion]);
 
   if (error) return <div style={{ color: '#e5484d' }}>Lỗi tải dữ liệu: {error}</div>;
   if (!data) return <Loading />;
@@ -67,7 +69,7 @@ export default function RepairTrack() {
         <DataTable
           columns={[
             { key: 'label', label: 'Loại công việc' },
-            { key: 'count', label: 'Số lượt', align: 'right' },
+            { key: 'count', label: 'Số lượt', align: 'right', render: (r) => fmtInt(r.count) },
             { key: 'cost', label: 'Chi phí', align: 'right', render: (r) => fmtInt(r.cost) + ' đ' },
           ]}
           rows={data.category_freq}
@@ -81,7 +83,7 @@ export default function RepairTrack() {
             columns={[
               { key: 'rank', label: '#', render: (_, i) => i + 1 },
               { key: 'plate_number', label: 'Biển số', render: (r) => <PlateLink plate={r.plate_number} /> },
-              { key: 'count', label: 'Lượt', align: 'right' },
+              { key: 'count', label: 'Lượt', align: 'right', render: (r) => fmtInt(r.count) },
               { key: 'cost', label: 'Chi phí', align: 'right', render: (r) => fmtInt(r.cost) + ' đ' },
             ]}
             rows={data.top_cost_list}
@@ -93,7 +95,7 @@ export default function RepairTrack() {
             columns={[
               { key: 'rank', label: '#', render: (_, i) => i + 1 },
               { key: 'plate_number', label: 'Biển số', render: (r) => <PlateLink plate={r.plate_number} /> },
-              { key: 'count', label: 'Lượt', align: 'right' },
+              { key: 'count', label: 'Lượt', align: 'right', render: (r) => fmtInt(r.count) },
               { key: 'cost', label: 'Chi phí', align: 'right', render: (r) => fmtInt(r.cost) + ' đ' },
             ]}
             rows={data.top_freq_list}

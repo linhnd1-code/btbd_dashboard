@@ -3,6 +3,7 @@ import { fetchSettings, saveSettings } from '../api';
 import { useAuth } from '../auth/AuthContext';
 import Loading from '../components/Loading';
 import UserManagementPanel from '../components/UserManagementPanel';
+import { IS_STATIC } from '../staticSnapshot';
 
 export default function Settings() {
   const { hasRole } = useAuth();
@@ -32,7 +33,11 @@ export default function Settings() {
         upcoming_threshold_km: parseInt(form.upcoming_threshold_km, 10),
       });
       setForm(saved);
-      setMessage('Đã lưu cài đặt — áp dụng ngay cho toàn bộ cảnh báo & điểm sức khỏe.');
+      setMessage(
+        IS_STATIC
+          ? 'Đã lưu cài đặt trên trình duyệt này — đã tính lại toàn bộ cảnh báo & điểm sức khỏe.'
+          : 'Đã lưu cài đặt — áp dụng ngay cho toàn bộ cảnh báo & điểm sức khỏe.',
+      );
     } catch (e) {
       setError(e.message);
     } finally {
@@ -89,7 +94,8 @@ export default function Settings() {
         </form>
       </fieldset>
 
-      {isAdmin && <UserManagementPanel />}
+      {/* Duyệt/khoá tài khoản cần backend — bản online chỉ có 1 tài khoản đóng gói sẵn. */}
+      {isAdmin && !IS_STATIC && <UserManagementPanel />}
     </div>
   );
 }

@@ -63,8 +63,27 @@ export function fetchRoadsideIncidents() {
   return apiGet(`${API_BASE}/roadside-incidents`);
 }
 
-export function fetchReports(period = 'week') {
-  return apiGet(`${API_BASE}/reports?period=${period}`);
+export function fetchReports(period = 'week', startDate = '', endDate = '') {
+  const params = new URLSearchParams({ period });
+  if (startDate) params.set('start_date', startDate);
+  if (endDate) params.set('end_date', endDate);
+  return apiGet(`${API_BASE}/reports?${params.toString()}`);
+}
+
+export function fetchWeeklySnapshots() {
+  return apiGet(`${API_BASE}/weekly-snapshots`);
+}
+
+export function rerunWeeklySnapshot() {
+  return apiSend(`${API_BASE}/weekly-snapshots/rerun`, 'POST');
+}
+
+export function fetchMonthlySnapshots() {
+  return apiGet(`${API_BASE}/monthly-snapshots`);
+}
+
+export function rerunMonthlySnapshot() {
+  return apiSend(`${API_BASE}/monthly-snapshots/rerun`, 'POST');
 }
 
 export function syncSheet() {
@@ -89,6 +108,10 @@ export function fetchRepairTrack() {
 
 export function fetchPerformance() {
   return apiGet(`${API_BASE}/performance`);
+}
+
+export function fetchIdleVehicles() {
+  return apiGet(`${API_BASE}/idle-vehicles`);
 }
 
 export function fetchCompare(plates) {

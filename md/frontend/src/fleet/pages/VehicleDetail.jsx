@@ -5,6 +5,8 @@ import { docStatusMeta, fmtDate, fmtInt, fmtVnd, healthBand, scheduleStatusMeta,
 import Tag from '../components/Tag';
 import Gauge from '../components/Gauge';
 import DataTable from '../components/DataTable';
+import { useDataVersion } from '../dataVersion';
+import { MaintenanceCycles, RecordTimeline } from '../components/VehicleHistory';
 
 export default function VehicleDetail() {
   const { plate } = useParams();
@@ -14,16 +16,18 @@ export default function VehicleDetail() {
   const [health, setHealth] = useState(null);
   const [error, setError] = useState('');
 
+  const dataVersion = useDataVersion();
   useEffect(() => {
     fetchVehicles().then(setVehicles).catch((e) => setError(e.message));
     fetchHealthScores().then(setHealth).catch((e) => setError(e.message));
-  }, []);
+  }, [dataVersion]);
 
+  // Chỉ hiện "đang tải" khi đổi xe — dữ liệu mới định kỳ thì thay số tại chỗ.
+  useEffect(() => setResult(null), [plate]);
   useEffect(() => {
     if (!plate) return;
-    setResult(null);
     fetchVehicleLookup(plate).then(setResult).catch((e) => setError(e.message));
-  }, [plate]);
+  }, [plate, dataVersion]);
 
   if (error) return <div style={{ color: '#e5484d' }}>Lỗi tải dữ liệu: {error}</div>;
 
@@ -49,7 +53,7 @@ export default function VehicleDetail() {
       {!result ? (
         <div>{plate ? 'Đang tải...' : 'Chọn 1 xe để xem hồ sơ chi tiết.'}</div>
       ) : (
-        <div style={{ display: 'grid', gridTemplateColumns: '320px 1fr', gap: 16, alignItems: 'start' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: '320px minmax(0, 1fr)', gap: 16, alignItems: 'start' }}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
             <div className="card" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
               <div
@@ -93,7 +97,7 @@ export default function VehicleDetail() {
             </div>
           </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 16, minWidth: 0 }}>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 260px', gap: 16, alignItems: 'stretch' }}>
               <div className="card">
                 <h4>Chỉ số vận hành</h4>
@@ -139,35 +143,9 @@ export default function VehicleDetail() {
               />
             </div>
 
-            <div className="card">
-              <h4>Timeline bảo dưỡng · sửa chữa</h4>
-              {result.recent_records.length === 0 && <div style={{ fontSize: 13, fontStyle: 'italic', color: '#9aa1ab' }}>Chưa có lịch sử.</div>}
-              <div style={{ display: 'flex', flexDirection: 'column' }}>
-                {result.recent_records.map((r) => (
-                  <div key={r.id} style={{ display: 'flex', gap: 14 }}>
-                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', flex: 'none' }}>
-                      <span style={{ width: 32, height: 32, borderRadius: '50%', background: '#eef4ff', display: 'grid', placeItems: 'center' }}>
-                        <i className="ph-duotone ph-wrench" style={{ fontSize: 15, color: '#3b82f6' }} />
-                      </span>
-                      <span style={{ flex: 1, width: 2, background: '#eef0f3', margin: '2px 0' }} />
-                    </div>
-                    <div style={{ flex: 1, paddingBottom: 16 }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}>
-                        <span style={{ font: '600 13.5px var(--font-heading)' }}>
-                          {r.work_type} — {r.detail || r.maintenance_category || ''}
-                        </span>
-                        <span style={{ fontSize: 12, fontWeight: 600, color: '#e5484d', whiteSpace: 'nowrap' }}>
-                          {r.cost != null ? fmtVnd(r.cost) : ''}
-                        </span>
-                      </div>
-                      <div style={{ fontSize: 11.5, color: '#9aa1ab' }}>
-                        {fmtDate(r.entry_date)} · {r.garage}
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
+            <MaintenanceCycles records={result.recent_records} />
+
+            <RecordTimeline records={result.recent_records} />
           </div>
         </div>
       )}

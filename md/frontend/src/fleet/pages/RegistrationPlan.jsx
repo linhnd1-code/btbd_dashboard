@@ -6,16 +6,18 @@ import DataTable from '../components/DataTable';
 import Tag from '../components/Tag';
 import Loading from '../components/Loading';
 import PlateLink from '../components/PlateLink';
+import { useDataVersion } from '../dataVersion';
 
 export default function RegistrationPlan() {
   const [docs, setDocs] = useState(null);
   const [settings, setSettings] = useState(null);
   const [error, setError] = useState('');
 
+  const dataVersion = useDataVersion();
   useEffect(() => {
     fetchDocuments('Hạn đăng kiểm').then(setDocs).catch((e) => setError(e.message));
     fetchSettings().then(setSettings).catch((e) => setError(e.message));
-  }, []);
+  }, [dataVersion]);
 
   if (error) return <div style={{ color: '#e5484d' }}>Lỗi tải dữ liệu: {error}</div>;
   if (!docs || !settings) return <Loading />;

@@ -5,16 +5,18 @@ import KpiCard from '../components/KpiCard';
 import Bars from '../components/Bars';
 import ProportionBar from '../components/ProportionBar';
 import Loading from '../components/Loading';
+import { useDataVersion } from '../dataVersion';
 
 export default function MaintenanceOverview() {
   const [stats, setStats] = useState(null);
   const [records, setRecords] = useState(null);
   const [error, setError] = useState('');
 
+  const dataVersion = useDataVersion();
   useEffect(() => {
     fetchFleetStats().then(setStats).catch((e) => setError(e.message));
     fetchMaintenanceRecords({ page: 1, pageSize: 200 }).then((r) => setRecords(r.items)).catch((e) => setError(e.message));
-  }, []);
+  }, [dataVersion]);
 
   if (error) return <div style={{ color: '#e5484d' }}>Lỗi tải dữ liệu: {error}</div>;
   if (!stats || !records) return <Loading />;

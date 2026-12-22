@@ -1,6 +1,8 @@
 // Lớp gọi API dùng chung cho toàn bộ Fleet module — tương đương "Axios Interceptor" nhưng viết
 // trên `fetch` gốc (dự án hiện không thực sự dùng axios ở đâu, xem package.json) để không phải
 // thêm dependency mới chỉ cho 1 việc: tự đính kèm Bearer token + tự đăng xuất khi token hết hạn.
+import { IS_STATIC, staticFetch } from './staticSnapshot';
+
 const TOKEN_KEY = 'fleet_token';
 const USER_KEY = 'fleet_user';
 
@@ -40,6 +42,7 @@ function notifySessionExpired() {
  * Dùng cho MỌI lời gọi API trong module Fleet (cả nhóm `/fleet/*` và `/auth/*`).
  */
 export async function apiFetch(url, options = {}) {
+  if (IS_STATIC) return staticFetch(url, options);
   const token = getToken();
   const headers = { ...(options.headers || {}) };
   if (token) headers.Authorization = `Bearer ${token}`;

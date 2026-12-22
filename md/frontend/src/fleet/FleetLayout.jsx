@@ -1,13 +1,33 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import '../styles/fleet-theme.css';
 import { FleetProvider } from './FleetContext';
 import { useAuth } from './auth/AuthContext';
 import ChangePasswordModal from './auth/ChangePasswordModal';
 import TopBar from './components/TopBar';
+import FleetAssistant from './components/FleetAssistant';
 import FilterBar from './components/FilterBar';
 import CompareModal from './components/CompareModal';
 import ImportModal from './components/ImportModal';
+import { IS_LIVE, IS_STATIC, IS_VAULT, watchSnapshot } from './staticSnapshot';
+import { fmtDateTime } from './theme';
+import { DataVersionContext } from './dataVersion';
+
+function SnapshotBanner({ meta }) {
+  const at = meta?.exported_at
+    ? fmtDateTime(meta.exported_at)
+    : 'đang tải...';
+  let note = '. Không đồng bộ, không chỉnh sửa được.';
+  if (IS_LIVE) note = ', tự làm mới mỗi 60 giây.';
+  if (meta?.pending) note = ' — đang đọc Google Sheet để lấy số mới nhất...';
+  if (meta?.error) note = ` — lần đọc Google Sheet gần nhất bị lỗi, sẽ tự thử lại (${meta.error}).`;
+  return (
+    <div style={{ background: '#fff7e6', borderBottom: '1px solid #f5d9a8', color: '#8a5a00', fontSize: 12.5, padding: '6px 24px' }}>
+      <i className="ph-bold ph-eye" /> {IS_VAULT ? 'Dữ liệu Google Sheet' : 'Bản xem online (chỉ đọc)'} — cập nhật lúc {at}
+      {note}
+    </div>
+  );
+}
 
 const NAV = [
   { to: '/fleet', label: 'Tổng quan', icon: 'gauge', end: true },
@@ -133,6 +153,20 @@ export default function FleetLayout() {
   const { user } = useAuth();
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('fleet_sidebar_collapsed') === '1');
   const visibleNav = filterNavByRole(NAV, user?.role);
+  // Bản xem online: mỗi khi backend có dữ liệu mới, đổi key để TopBar + trang hiện tại tải lại số.
+  const [snapshotMeta, setSnapshotMeta] = useState(null);
+  const [dataVersion, setDataVersion] = useState(0);
+  useEffect(() => {
+    if (!IS_STATIC) return undefined;
+    // Lần đầu chỉ để hiện giờ cập nhật — trang đã tự tải số. Sau đó chỉ tăng dataVersion khi
+    // thật sự có bản dữ liệu mới (exported_at đổi) để các trang tải lại ngầm (xem dataVersion.js).
+    let shownAt = null;
+    return watchSnapshot((meta) => {
+      setSnapshotMeta(meta);
+      if (shownAt && meta.exported_at !== shownAt) setDataVersion((v) => v + 1);
+      shownAt = meta.exported_at;
+    });
+  }, []);
 
   function toggleCollapsed() {
     setCollapsed((c) => {
@@ -142,101 +176,105 @@ export default function FleetLayout() {
   }
 
   return (
-    <FleetProvider>
-      <div className="fleet-shell" style={{ display: 'flex', height: '100vh', overflow: 'hidden' }}>
-        <aside
-          style={{
-            position: 'relative',
-            width: collapsed ? 76 : 244,
-            flex: 'none',
-            display: 'flex',
-            flexDirection: 'column',
-            background: 'linear-gradient(190deg, #141c2e 0%, #0f1524 100%)',
-            color: '#e8ecf4',
-            boxShadow: '2px 0 12px rgba(0,0,0,.15)',
-            transition: 'width .18s var(--ease)',
-            overflow: 'hidden',
-          }}
-        >
-          <div
+    <DataVersionContext.Provider value={dataVersion}>
+      <FleetProvider>
+        <div className="fleet-shell" style={{ display: 'flex', height: '100vh', overflow: 'hidden' }}>
+          <aside
             style={{
-              padding: collapsed ? '18px 0 16px' : '18px 16px 16px',
+              position: 'relative',
+              width: collapsed ? 76 : 244,
+              flex: 'none',
               display: 'flex',
-              alignItems: 'center',
-              justifyContent: collapsed ? 'center' : 'flex-start',
-              gap: 11,
-              borderBottom: '1px solid rgba(255,255,255,.08)',
+              flexDirection: 'column',
+              background: 'linear-gradient(190deg, #141c2e 0%, #0f1524 100%)',
+              color: '#e8ecf4',
+              boxShadow: '2px 0 12px rgba(0,0,0,.15)',
+              transition: 'width .18s var(--ease)',
+              overflow: 'hidden',
             }}
           >
             <div
               style={{
-                width: 37,
-                height: 37,
-                flex: 'none',
-                borderRadius: 10,
-                background: 'linear-gradient(135deg,#3b6df0,#8a5cf6)',
-                display: 'grid',
-                placeItems: 'center',
-                boxShadow: '0 4px 10px -2px rgba(59,109,240,.55)',
+                padding: collapsed ? '18px 0 16px' : '18px 16px 16px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: collapsed ? 'center' : 'flex-start',
+                gap: 11,
+                borderBottom: '1px solid rgba(255,255,255,.08)',
               }}
             >
-              <i className="ph-duotone ph-truck" style={{ fontSize: 19, color: '#fff' }} />
-            </div>
-            {!collapsed && (
-              <div style={{ lineHeight: 1.2, whiteSpace: 'nowrap' }}>
-                <div style={{ font: '700 15px var(--font-heading)', color: '#fff', letterSpacing: '.01em' }}>FLEET OPS</div>
-                <div style={{ fontSize: 11, color: '#8b93a7' }}>Quản lý Đội xe</div>
+              <div
+                style={{
+                  width: 37,
+                  height: 37,
+                  flex: 'none',
+                  borderRadius: 10,
+                  background: 'linear-gradient(135deg,#3b6df0,#8a5cf6)',
+                  display: 'grid',
+                  placeItems: 'center',
+                  boxShadow: '0 4px 10px -2px rgba(59,109,240,.55)',
+                }}
+              >
+                <i className="ph-duotone ph-truck" style={{ fontSize: 19, color: '#fff' }} />
               </div>
+              {!collapsed && (
+                <div style={{ lineHeight: 1.2, whiteSpace: 'nowrap' }}>
+                  <div style={{ font: '700 15px var(--font-heading)', color: '#fff', letterSpacing: '.01em' }}>FLEET OPS</div>
+                  <div style={{ fontSize: 11, color: '#8b93a7' }}>Quản lý Đội xe</div>
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              title={collapsed ? 'Hiện thanh điều hướng' : 'Ẩn thanh điều hướng'}
+              onClick={toggleCollapsed}
+              style={{
+                position: 'absolute',
+                top: 26,
+                right: -13,
+                width: 26,
+                height: 26,
+                borderRadius: '50%',
+                border: '1px solid var(--color-divider)',
+                background: '#fff',
+                color: '#4a5160',
+                display: 'grid',
+                placeItems: 'center',
+                cursor: 'pointer',
+                boxShadow: 'var(--shadow-sm)',
+                zIndex: 20,
+              }}
+            >
+              <i className={`ph-bold ph-caret-${collapsed ? 'right' : 'left'}`} style={{ fontSize: 12 }} />
+            </button>
+
+            {!collapsed && (
+              <nav className="flt-scroll" style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '12px 10px 20px' }}>
+                {visibleNav.map((item) => (
+                  <NavButton key={item.label} item={item} />
+                ))}
+              </nav>
             )}
+          </aside>
+
+          <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0, minHeight: 0 }}>
+            {IS_STATIC && <SnapshotBanner meta={snapshotMeta} />}
+            <TopBar />
+            <FilterBar />
+            <main className="flt-scroll" style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '22px 24px 60px' }}>
+              <div key={location.pathname} className="flt-page">
+                <Outlet />
+              </div>
+            </main>
           </div>
 
-          <button
-            type="button"
-            title={collapsed ? 'Hiện thanh điều hướng' : 'Ẩn thanh điều hướng'}
-            onClick={toggleCollapsed}
-            style={{
-              position: 'absolute',
-              top: 26,
-              right: -13,
-              width: 26,
-              height: 26,
-              borderRadius: '50%',
-              border: '1px solid var(--color-divider)',
-              background: '#fff',
-              color: '#4a5160',
-              display: 'grid',
-              placeItems: 'center',
-              cursor: 'pointer',
-              boxShadow: 'var(--shadow-sm)',
-              zIndex: 20,
-            }}
-          >
-            <i className={`ph-bold ph-caret-${collapsed ? 'right' : 'left'}`} style={{ fontSize: 12 }} />
-          </button>
-
-          {!collapsed && (
-            <nav className="flt-scroll" style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '12px 10px 20px' }}>
-              {visibleNav.map((item) => (
-                <NavButton key={item.label} item={item} />
-              ))}
-            </nav>
-          )}
-        </aside>
-
-        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0, minHeight: 0 }}>
-          <TopBar />
-          <FilterBar />
-          <main className="flt-scroll" style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '22px 24px 60px' }}>
-            <div key={location.pathname} className="flt-page">
-              <Outlet />
-            </div>
-          </main>
+          <CompareModal />
+          <ImportModal />
+          <FleetAssistant />
+          {user?.must_change_password && <ChangePasswordModal forced />}
         </div>
-
-        <CompareModal />
-        <ImportModal />
-        {user?.must_change_password && <ChangePasswordModal forced />}
-      </div>
-    </FleetProvider>
+      </FleetProvider>
+    </DataVersionContext.Provider>
   );
 }

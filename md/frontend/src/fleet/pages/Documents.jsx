@@ -6,8 +6,9 @@ import DataTable from '../components/DataTable';
 import Tag from '../components/Tag';
 import Loading from '../components/Loading';
 import PlateLink from '../components/PlateLink';
+import { useDataVersion } from '../dataVersion';
 
-const DOC_TYPES = ['Hạn đăng kiểm', 'Hạn phí đường bộ', 'Hạn giấy đăng ký', 'Hạn BH dân sự', 'Hạn BH vật chất', 'Hạn phù hiệu'];
+const DOC_TYPES = ['Hạn đăng kiểm', 'Hạn phí đường bộ', 'Hạn giấy thế chấp', 'Hạn BH dân sự', 'Hạn BH vật chất', 'Hạn phù hiệu'];
 
 export default function Documents() {
   const [docs, setDocs] = useState(null);
@@ -15,10 +16,11 @@ export default function Documents() {
   const [error, setError] = useState('');
   const [docType, setDocType] = useState('all');
 
+  const dataVersion = useDataVersion();
   useEffect(() => {
     fetchDocuments().then(setDocs).catch((e) => setError(e.message));
     fetchSettings().then(setSettings).catch((e) => setError(e.message));
-  }, []);
+  }, [dataVersion]);
 
   const filtered = useMemo(() => {
     if (!docs) return [];

@@ -1,21 +1,42 @@
-from datetime import datetime, timedelta
+import json
+import calendar
+from datetime import date, datetime, timedelta
 
-from core.timezone import now_hanoi
+from core.timezone import HANOI_TZ, now_hanoi
 from models.app_settings import AppSettings
 from models.maintenance_record import MaintenanceRecord
+from models.monthly_snapshot import MonthlyFleetSnapshot
 from models.vehicle import Vehicle
 from models.vehicle_maintenance_status import VehicleMaintenanceStatus
+from models.vehicle_usage import VehicleUsage
+from models.weekly_snapshot import WeeklyFleetSnapshot
 from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 DOC_EXPIRY_FIELDS = [
     ("inspection_expiry", "Hạn đăng kiểm"),
     ("road_fee_expiry", "Hạn phí đường bộ"),
-    ("registration_expiry", "Hạn giấy đăng ký"),
+    ("registration_expiry", "Hạn giấy thế chấp"),
     ("civil_insurance_expiry", "Hạn BH dân sự"),
     ("physical_insurance_expiry", "Hạn BH vật chất"),
     ("decal_expiry", "Hạn phù hiệu"),
 ]
+
+# Ngưỡng xe nằm bãi — khớp đúng công thức cột "Trạng thái" trong sheet "Hiệu suất sử dụng xe":
+# 1-5 ngày bình thường, 6-15 ngày "Yêu cầu hoạt động", trên 15 ngày "Bắt buộc hoạt động".
+IDLE_WARN_AFTER_DAYS = 5
+IDLE_CRITICAL_AFTER_DAYS = 15
+IDLE_COUNTED_STATUSES = (
+    "Hoạt động",
+    "Chưa HĐ",
+)  # sheet chỉ tính ngày nằm cho 2 tình trạng này
+
+
+def _fmt_number(value: float) -> str:
+    """Định dạng số theo quy chuẩn hiển thị #.### (dấu chấm ngăn hàng nghìn)."""
+    return f"{round(value):,}".replace(",", ".")
+
 
 ROADSIDE_KEYWORDS = ["cứu hộ", "cứu pan", "dọc đường", "lưu động", "kéo xe"]
 
@@ -334,11 +355,11 @@ def get_vehicle_lookup(db: Session, plate_number: str) -> dict | None:
             "note": status_row.note,
         }
 
+    # Toàn bộ lịch sử BD/SC của xe (không giới hạn) — hồ sơ chi tiết cần đủ để theo dõi các kỳ BD.
     recent_records = (
         db.query(MaintenanceRecord)
         .filter(MaintenanceRecord.plate_number == plate_number)
         .order_by(MaintenanceRecord.entry_date.desc())
-        .limit(20)
         .all()
     )
 
@@ -490,7 +511,7 @@ def get_smart_alerts(db: Session) -> list[dict]:
                     "plate_number": plate,
                     "severity": "critical",
                     "title": "Chi phí BTBD cao bất thường",
-                    "body": f"Chi phí trung bình mỗi lượt ({round(total_cost/len(recs)):,} đ) cao hơn 1.8 lần trung bình đội xe.",
+                    "body": f"Chi phí trung bình mỗi lượt ({_fmt_number(total_cost / len(recs))} đ) cao hơn 1,8 lần trung bình đội xe.",
                 }
             )
         if repair_count >= 6:
@@ -511,7 +532,7 @@ def get_smart_alerts(db: Session) -> list[dict]:
                     "plate_number": s.plate_number,
                     "severity": "critical",
                     "title": "Quá hạn bảo dưỡng nhiều",
-                    "body": f"Đã vượt mốc bảo dưỡng {abs(s.remaining_odo):,} km, cần đưa vào xưởng ngay.",
+                    "body": f"Đã vượt mốc bảo dưỡng {_fmt_number(abs(s.remaining_odo))} km, cần đưa vào xưởng ngay.",
                 }
             )
 
@@ -550,27 +571,465 @@ def get_roadside_incidents(db: Session) -> list[MaintenanceRecord]:
     return matched
 
 
-def get_reports(db: Session, period: str = "week") -> list[dict]:
-    column = (
-        MaintenanceRecord.week
-        if period == "week"
-        else func.strftime("%Y-%m", MaintenanceRecord.entry_date)
+def get_reports(
+    db: Session,
+    period: str = "week",
+    start_date: date | None = None,
+    end_date: date | None = None,
+) -> dict:
+    if period not in {"week", "month", "range"}:
+        raise ValueError("Kỳ báo cáo không hợp lệ")
+    if period == "range" and (not start_date or not end_date or start_date > end_date):
+        raise ValueError("Khoảng ngày báo cáo không hợp lệ")
+    return _build_report_data(
+        db.query(MaintenanceRecord).all(), period, start_date, end_date
     )
-    rows = (
-        db.query(
-            column.label("period"),
-            func.count(MaintenanceRecord.id),
-            func.coalesce(func.sum(MaintenanceRecord.cost), 0),
-        )
-        .filter(column.isnot(None))
-        .group_by("period")
-        .order_by("period")
-        .all()
-    )
+
+
+def _iso_week_label(day: date) -> str:
+    iso_year, iso_week, _ = day.isocalendar()
+    return f"{iso_year}-W{iso_week:02d}"
+
+
+def _snapshot_fleet_breakdown(vehicles: list[Vehicle], field: str) -> list[dict]:
+    counts = {}
+    for vehicle in vehicles:
+        label = str(getattr(vehicle, field) or "").strip() or "Chưa phân loại"
+        counts[label] = counts.get(label, 0) + 1
+    total = len(vehicles)
     return [
-        {"label": label, "count": count, "total_cost": cost}
-        for label, count, cost in rows
+        {
+            "label": label,
+            "count": count,
+            "percent": (count / total) * 100 if total else 0,
+        }
+        for label, count in sorted(
+            counts.items(), key=lambda item: (-item[1], item[0].casefold())
+        )
     ]
+
+
+def ensure_weekly_fleet_snapshot(db: Session, allow_backfill: bool = False) -> dict:
+    """Chốt snapshot khi tuần vừa kết thúc; đã chốt thì không ghi đè."""
+    now = now_hanoi()
+    if now.weekday() != 6 and not allow_backfill:
+        return {**get_weekly_fleet_snapshots(db), "target_week": None, "created_week": None}
+    if now.weekday() == 6:
+        week_end = now.date()
+    else:
+        week_end = now.date() - timedelta(days=now.weekday() + 1)
+    week_label = _iso_week_label(week_end)
+    existing = db.query(WeeklyFleetSnapshot).filter(
+        WeeklyFleetSnapshot.week_label == week_label
+    ).first()
+    if existing:
+        return {
+            **get_weekly_fleet_snapshots(db),
+            "target_week": week_label,
+            "created_week": None,
+        }
+
+    vehicles = {
+        vehicle.plate_number: vehicle
+        for vehicle in db.query(Vehicle).all()
+        if vehicle.plate_number
+    }.values()
+    vehicles = list(vehicles)
+    status_counts = {}
+    inactive_vehicles = []
+    for vehicle in vehicles:
+        status = (vehicle.status or "Không rõ").strip()
+        status_counts[status] = status_counts.get(status, 0) + 1
+        if status != "Hoạt động":
+            inactive_vehicles.append(
+                {
+                    "plate_number": vehicle.plate_number,
+                    "status": status,
+                    "brand": vehicle.brand,
+                    "vehicle_model": vehicle.vehicle_model,
+                    "load_capacity": vehicle.load_capacity,
+                    "manager_unit": vehicle.manager_unit,
+                }
+            )
+
+    snapshot = WeeklyFleetSnapshot(
+        week_label=week_label,
+        frozen_at=now.replace(tzinfo=None),
+        fleet_size=len(vehicles),
+        status_counts=json.dumps(status_counts, ensure_ascii=False),
+        inactive_plates=json.dumps(
+            sorted(vehicle["plate_number"] for vehicle in inactive_vehicles),
+            ensure_ascii=False,
+        ),
+        inactive_vehicles=json.dumps(
+            sorted(inactive_vehicles, key=lambda vehicle: vehicle["plate_number"]),
+            ensure_ascii=False,
+        ),
+        fleet_breakdown=json.dumps(
+            {
+                field: _snapshot_fleet_breakdown(vehicles, field)
+                for field in ("brand", "manager_unit", "fleet_team")
+            },
+            ensure_ascii=False,
+        ),
+    )
+    db.add(snapshot)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        existing = db.query(WeeklyFleetSnapshot).filter(
+            WeeklyFleetSnapshot.week_label == week_label
+        ).first()
+        if not existing:
+            raise
+        return {
+            **get_weekly_fleet_snapshots(db),
+            "target_week": week_label,
+            "created_week": None,
+        }
+    db.refresh(snapshot)
+    return {
+        **get_weekly_fleet_snapshots(db),
+        "target_week": week_label,
+        "created_week": week_label,
+    }
+
+
+def get_weekly_fleet_snapshots(db: Session) -> dict:
+    rows = db.query(WeeklyFleetSnapshot).order_by(
+        WeeklyFleetSnapshot.week_label.desc()
+    ).all()
+    snapshots = []
+    for row in rows:
+        snapshots.append({
+            "week_label": row.week_label,
+            "frozen_at": row.frozen_at.replace(tzinfo=HANOI_TZ).isoformat(),
+            "fleet_size": row.fleet_size,
+            "status_counts": json.loads(row.status_counts or "{}"),
+            "inactive_plates": json.loads(row.inactive_plates or "[]"),
+            "inactive_vehicles": json.loads(
+                getattr(row, "inactive_vehicles", None) or "[]"
+            ),
+            "fleet_breakdown": json.loads(
+                getattr(row, "fleet_breakdown", None) or "{}"
+            ),
+        })
+    return {"snapshots": snapshots}
+
+
+def ensure_monthly_fleet_snapshot(db: Session, allow_backfill: bool = False) -> dict:
+    """Chốt snapshot vào ngày cuối tháng; chốt bù không ghi đè kỳ đã có."""
+    now = now_hanoi()
+    last_day = calendar.monthrange(now.year, now.month)[1]
+    if now.day != last_day and not allow_backfill:
+        return {**get_monthly_fleet_snapshots(db), "target_month": None, "created_month": None}
+
+    if now.day == last_day:
+        target_date = now.date()
+    else:
+        first_this_month = now.date().replace(day=1)
+        target_date = first_this_month - timedelta(days=1)
+    month_label = target_date.strftime("%Y-%m")
+
+    existing = db.query(MonthlyFleetSnapshot).filter(
+        MonthlyFleetSnapshot.month_label == month_label
+    ).first()
+    if existing:
+        return {
+            **get_monthly_fleet_snapshots(db),
+            "target_month": month_label,
+            "created_month": None,
+        }
+
+    vehicles = [
+        vehicle
+        for vehicle in db.query(Vehicle).all()
+        if vehicle.plate_number
+    ]
+    status_counts = {}
+    inactive_vehicles = []
+    for vehicle in vehicles:
+        status = (vehicle.status or "Không rõ").strip()
+        status_counts[status] = status_counts.get(status, 0) + 1
+        if status != "Hoạt động":
+            inactive_vehicles.append(
+                {
+                    "plate_number": vehicle.plate_number,
+                    "status": status,
+                    "brand": vehicle.brand,
+                    "vehicle_model": vehicle.vehicle_model,
+                    "load_capacity": vehicle.load_capacity,
+                    "manager_unit": vehicle.manager_unit,
+                }
+            )
+
+    snapshot = MonthlyFleetSnapshot(
+        month_label=month_label,
+        frozen_at=now.replace(tzinfo=None),
+        fleet_size=len(vehicles),
+        status_counts=json.dumps(status_counts, ensure_ascii=False),
+        inactive_plates=json.dumps(
+            sorted(vehicle["plate_number"] for vehicle in inactive_vehicles),
+            ensure_ascii=False,
+        ),
+        inactive_vehicles=json.dumps(
+            sorted(inactive_vehicles, key=lambda vehicle: vehicle["plate_number"]),
+            ensure_ascii=False,
+        ),
+        fleet_breakdown=json.dumps(
+            {
+                field: _snapshot_fleet_breakdown(vehicles, field)
+                for field in ("brand", "manager_unit", "fleet_team")
+            },
+            ensure_ascii=False,
+        ),
+    )
+    db.add(snapshot)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        existing = db.query(MonthlyFleetSnapshot).filter(
+            MonthlyFleetSnapshot.month_label == month_label
+        ).first()
+        if not existing:
+            raise
+        return {
+            **get_monthly_fleet_snapshots(db),
+            "target_month": month_label,
+            "created_month": None,
+        }
+    db.refresh(snapshot)
+    return {
+        **get_monthly_fleet_snapshots(db),
+        "target_month": month_label,
+        "created_month": month_label,
+    }
+
+
+def get_monthly_fleet_snapshots(db: Session) -> dict:
+    rows = db.query(MonthlyFleetSnapshot).order_by(
+        MonthlyFleetSnapshot.month_label.desc()
+    ).all()
+    snapshots = []
+    for row in rows:
+        snapshots.append(
+            {
+                "month_label": row.month_label,
+                "frozen_at": row.frozen_at.replace(tzinfo=HANOI_TZ).isoformat(),
+                "fleet_size": row.fleet_size,
+                "status_counts": json.loads(row.status_counts or "{}"),
+                "inactive_plates": json.loads(row.inactive_plates or "[]"),
+                "inactive_vehicles": json.loads(
+                    getattr(row, "inactive_vehicles", None) or "[]"
+                ),
+                "fleet_breakdown": json.loads(
+                    getattr(row, "fleet_breakdown", None) or "{}"
+                ),
+            }
+        )
+    return {"snapshots": snapshots}
+
+
+REPORT_SPECIAL_CATEGORIES = {
+    "roadside": "Sự cố sửa chữa dọc đường",
+    "leak_repair": "Kiểm tra - Sửa chữa chống dột",
+}
+
+
+def _report_period_key(record: MaintenanceRecord, period: str) -> str | None:
+    if not record.exit_date:
+        return None
+    if period == "week":
+        iso_year, iso_week, _ = record.exit_date.isocalendar()
+        return f"{iso_year}-W{iso_week:02d}"
+    if period == "month":
+        return record.exit_date.strftime("%Y-%m")
+    return record.exit_date.strftime("%Y-%m-%d")
+
+
+def _report_categories(record: MaintenanceRecord) -> list[str]:
+    note = (record.note or "").lower()
+    if "hư hỏng dọc đường" in note:
+        return [REPORT_SPECIAL_CATEGORIES["roadside"]]
+    if "chống dột" in note:
+        return [REPORT_SPECIAL_CATEGORIES["leak_repair"]]
+
+    work_type = (record.work_type or "").lower()
+    categories = [
+        label
+        for needles, label in (
+            (("bảo dưỡng",), "Bảo dưỡng"),
+            (("sửa chữa",), "Sửa chữa"),
+            (("ắc quy", "acquy"), "Acquy"),
+            (("thay lốp",), "Thay lốp"),
+        )
+        if any(needle in work_type for needle in needles)
+    ]
+    return categories or ["Khác"]
+
+
+def _report_record_data(record: MaintenanceRecord) -> dict:
+    return {
+        "id": record.id,
+        "plate_number": record.plate_number,
+        "vehicle_info": record.vehicle_info,
+        "manufacture_year": record.manufacture_year,
+        "odo": record.odo,
+        "odo_target": record.odo_target,
+        "odo_overdue": record.odo_overdue,
+        "compliance_check": record.compliance_check,
+        "entry_date": record.entry_date,
+        "exit_date": record.exit_date,
+        "work_type": record.work_type,
+        "detail": record.detail,
+        "note": record.note,
+        "garage": record.garage,
+        "managing_department": record.managing_department,
+        "cost": record.cost,
+    }
+
+
+def _build_report_data(
+    records: list[MaintenanceRecord],
+    period: str,
+    start_date: date | None = None,
+    end_date: date | None = None,
+) -> dict:
+    if period == "range" and (
+        start_date is None or end_date is None or start_date > end_date
+    ):
+        raise ValueError("Khoảng ngày báo cáo không hợp lệ")
+    grouped_period = "day" if period == "range" else period
+    groups: dict[str, dict] = {}
+    for record in records:
+        if period == "range":
+            exit_day = record.exit_date.date() if record.exit_date else None
+            if not exit_day or exit_day < start_date or exit_day > end_date:
+                continue
+        label = _report_period_key(record, grouped_period)
+        if not label:
+            continue
+
+        group = groups.setdefault(
+            label,
+            {
+                "count": 0,
+                "total_cost": 0,
+                "category_totals": {},
+                "vehicle_plates": set(),
+                "department_costs": {},
+                "garage_costs": {},
+                "garage_counts": {},
+                "category_records": {},
+                "maintenance_records": [],
+                "roadside_records": [],
+                "leak_records": [],
+            },
+        )
+        group["count"] += 1
+        categories = _report_categories(record)
+        report_cost = record.cost or 0
+        group["total_cost"] += report_cost
+        if record.plate_number:
+            group["vehicle_plates"].add(record.plate_number)
+        department = (record.managing_department or "").strip() or "Chưa phân loại"
+        group["department_costs"][department] = (
+            group["department_costs"].get(department, 0) + report_cost
+        )
+        garage = (record.garage or "").strip() or "Chưa phân loại"
+        group["garage_costs"][garage] = (
+            group["garage_costs"].get(garage, 0) + report_cost
+        )
+        group["garage_counts"][garage] = group["garage_counts"].get(garage, 0) + 1
+        shares = [report_cost // len(categories)] * len(categories)
+        for index in range(report_cost - sum(shares)):
+            shares[index] += 1
+        record_data = _report_record_data(record)
+        for category, share in zip(categories, shares):
+            total = group["category_totals"].setdefault(
+                category, {"count": 0, "total_cost": 0}
+            )
+            total["count"] += 1
+            total["total_cost"] += share
+            group["category_records"].setdefault(category, []).append(
+                {**record_data, "category_cost": share}
+            )
+
+        if "Bảo dưỡng" in categories:
+            group["maintenance_records"].append(_report_record_data(record))
+        if categories == [REPORT_SPECIAL_CATEGORIES["roadside"]]:
+            group["roadside_records"].append(_report_record_data(record))
+        elif categories == [REPORT_SPECIAL_CATEGORIES["leak_repair"]]:
+            group["leak_records"].append(_report_record_data(record))
+
+    labels = sorted(groups)
+    rows = []
+    details = {}
+    for label in labels:
+        group = groups[label]
+        category_totals = group["category_totals"]
+        rows.append(
+            {
+                "label": label,
+                "count": group["count"],
+                "total_cost": group["total_cost"],
+                "vehicle_count": len(group["vehicle_plates"]),
+                "category_costs": {
+                    name: values["total_cost"]
+                    for name, values in category_totals.items()
+                },
+                "category_counts": {
+                    name: values["count"] for name, values in category_totals.items()
+                },
+                "department_costs": group["department_costs"],
+                "garage_costs": group["garage_costs"],
+                "garage_counts": group["garage_counts"],
+                "maintenance_count": category_totals.get("Bảo dưỡng", {}).get(
+                    "count", 0
+                ),
+                "repair_count": category_totals.get("Sửa chữa", {}).get("count", 0),
+                "battery_count": category_totals.get("Acquy", {}).get("count", 0),
+                "tire_count": category_totals.get("Thay lốp", {}).get("count", 0),
+                "other_count": category_totals.get("Khác", {}).get("count", 0),
+                "roadside_count": category_totals.get(
+                    REPORT_SPECIAL_CATEGORIES["roadside"], {}
+                ).get("count", 0),
+                "leak_repair_count": category_totals.get(
+                    REPORT_SPECIAL_CATEGORIES["leak_repair"], {}
+                ).get("count", 0),
+            }
+        )
+        for name in ("maintenance_records", "roadside_records", "leak_records"):
+            group[name].sort(
+                key=lambda item: item["exit_date"]
+                or item["entry_date"]
+                or datetime.min,
+                reverse=True,
+            )
+        for records_for_category in group["category_records"].values():
+            records_for_category.sort(
+                key=lambda item: item["exit_date"]
+                or item["entry_date"]
+                or datetime.min,
+                reverse=True,
+            )
+        details[label] = {
+            "categories": [
+                {"label": name, **values} for name, values in category_totals.items()
+            ],
+            "category_records": group["category_records"],
+            "roadside_records": group["roadside_records"],
+            "leak_records": group["leak_records"],
+            "maintenance_records": group["maintenance_records"],
+        }
+
+    report = {"period": period, "periods": labels, "rows": rows, "details": details}
+    if period == "range":
+        report["start_date"] = start_date.isoformat()
+        report["end_date"] = end_date.isoformat()
+    return report
 
 
 def create_maintenance_record(db: Session, data: dict) -> MaintenanceRecord:
@@ -893,3 +1352,43 @@ def get_vehicle_compare(db: Session, plates: list[str]) -> list[dict]:
             }
         )
     return result
+
+
+def get_idle_vehicles(db: Session) -> list[dict]:
+    """Xe nằm bãi quá IDLE_WARN_AFTER_DAYS ngày (ODO không được cập nhật), lâu nhất lên đầu.
+
+    Tự tính lại số ngày = hôm nay - ngày cập nhật ODO (giống công thức TODAY()-H của Sheet)
+    thay vì dùng con số Sheet tính sẵn lúc xuất file, để số ngày luôn đúng theo ngày xem.
+    """
+    today = now_hanoi().date()
+    results = []
+    for u in db.query(VehicleUsage).all():
+        if u.status not in IDLE_COUNTED_STATUSES:
+            continue
+        days = (
+            (today - u.odo_update_date.date()).days
+            if u.odo_update_date
+            else u.idle_days
+        )
+        if days is None or days <= IDLE_WARN_AFTER_DAYS:
+            continue
+        results.append(
+            {
+                "plate_number": u.plate_number,
+                "status": u.status,
+                "brand": u.brand,
+                "load_capacity": u.load_capacity,
+                "manager_unit": u.manager_unit,
+                "fleet_team": u.fleet_team,
+                "odo": u.odo,
+                "odo_update_date": u.odo_update_date,
+                "idle_days": days,
+                "level": (
+                    "Bắt buộc hoạt động"
+                    if days > IDLE_CRITICAL_AFTER_DAYS
+                    else "Yêu cầu hoạt động"
+                ),
+            }
+        )
+    results.sort(key=lambda r: r["idle_days"], reverse=True)
+    return results

@@ -5,6 +5,7 @@ import DataTable from '../components/DataTable';
 import Tag from '../components/Tag';
 import Loading from '../components/Loading';
 import PlateLink from '../components/PlateLink';
+import { useDataVersion } from '../dataVersion';
 
 export default function RepairLog({ embedded = false }) {
   const [records, setRecords] = useState(null);
@@ -12,11 +13,12 @@ export default function RepairLog({ embedded = false }) {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
 
+  const dataVersion = useDataVersion();
   useEffect(() => {
     fetchMaintenanceRecords({ page, pageSize: 15, plateNumber: search })
       .then(setRecords)
       .catch((e) => setError(e.message));
-  }, [page, search]);
+  }, [page, search, dataVersion]);
 
   if (error) return <div style={{ color: '#e5484d' }}>Lỗi tải dữ liệu: {error}</div>;
 

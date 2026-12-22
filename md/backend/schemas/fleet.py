@@ -10,17 +10,21 @@ class MaintenanceRecordOut(BaseModel):
     plate_number: str
     vehicle_info: str | None
     odo: int | None
+    odo_target: int | None  # "KM định mức BD kì tới" — ODO lẽ ra phải bảo dưỡng
     entry_date: datetime | None
     work_type: str | None
     maintenance_category: str | None
     detail: str | None
     garage: str | None
+    expected_finish_date: datetime | None
     exit_date: datetime | None
     total_hours: float | None
     cost: int | None
     note: str | None
+    managing_department: str | None
     area: str | None
     week: str | None
+    odo_overdue: int | None  # = định mức - ODO thực tế: âm = làm trễ, dương = làm sớm
     compliance_check: str | None
 
 
@@ -182,6 +186,19 @@ class PerformanceRowOut(BaseModel):
     visit_count: int
     total_downtime_hours: float
     avg_hours_per_visit: float | None
+
+
+class IdleVehicleOut(BaseModel):
+    plate_number: str
+    status: str | None
+    brand: str | None
+    load_capacity: str | None
+    manager_unit: str | None
+    fleet_team: str | None
+    odo: int | None
+    odo_update_date: datetime | None
+    idle_days: int
+    level: str
 
 
 class MaintenanceRecordCreateIn(BaseModel):

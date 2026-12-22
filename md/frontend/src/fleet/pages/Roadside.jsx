@@ -4,14 +4,16 @@ import { fmtDate, fmtVnd } from '../theme';
 import DataTable from '../components/DataTable';
 import Loading from '../components/Loading';
 import PlateLink from '../components/PlateLink';
+import { useDataVersion } from '../dataVersion';
 
 export default function Roadside() {
   const [rows, setRows] = useState(null);
   const [error, setError] = useState('');
 
+  const dataVersion = useDataVersion();
   useEffect(() => {
     fetchRoadsideIncidents().then(setRows).catch((e) => setError(e.message));
-  }, []);
+  }, [dataVersion]);
 
   if (error) return <div style={{ color: '#e5484d' }}>Lỗi tải dữ liệu: {error}</div>;
   if (!rows) return <Loading />;

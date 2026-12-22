@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { fetchVehicles, fetchMaintenanceRecords } from '../api';
 import { useFleet, weightBucket } from '../FleetContext';
+import DateInput from './DateInput';
+import { useDataVersion } from '../dataVersion';
 
 function uniq(list) {
   return [...new Set(list.filter(Boolean))].sort();
@@ -10,6 +12,7 @@ export default function FilterBar() {
   const { filters, setFilter, clearFilters, hasFilters, filterBarOpen } = useFleet();
   const [opts, setOpts] = useState(null);
 
+  const dataVersion = useDataVersion();
   useEffect(() => {
     Promise.all([fetchVehicles(), fetchMaintenanceRecords({ page: 1, pageSize: 200 })]).then(([vehicles, records]) => {
       setOpts({
@@ -21,7 +24,7 @@ export default function FilterBar() {
         gara: uniq(records.items.map((r) => r.garage)),
       });
     });
-  }, []);
+  }, [dataVersion]);
 
   if (!filterBarOpen || !opts) return null;
 
@@ -56,9 +59,9 @@ export default function FilterBar() {
       <div className="field" style={{ width: 'auto' }}>
         <label>Khoảng thời gian (Ngày vào xưởng)</label>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <input type="date" className="input" value={filters.from} onChange={(e) => setFilter('from', e.target.value)} style={{ width: 132 }} />
+          <DateInput value={filters.from} onChange={(v) => setFilter('from', v)} style={{ width: 132 }} />
           <span style={{ fontSize: 12, color: '#9aa1ab' }}>đến</span>
-          <input type="date" className="input" value={filters.to} onChange={(e) => setFilter('to', e.target.value)} style={{ width: 132 }} />
+          <DateInput value={filters.to} onChange={(v) => setFilter('to', v)} style={{ width: 132 }} />
         </div>
       </div>
       <div style={{ flex: 1 }} />

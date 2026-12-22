@@ -6,6 +6,7 @@ import Tag from '../components/Tag';
 import PlateLink from '../components/PlateLink';
 import Loading from '../components/Loading';
 import { useFleet } from '../FleetContext';
+import { useDataVersion } from '../dataVersion';
 
 export default function VehicleList() {
   const { applyVehicleFilters, hasFilters } = useFleet();
@@ -14,9 +15,10 @@ export default function VehicleList() {
   const [statusFilter, setStatusFilter] = useState('all');
   const [search, setSearch] = useState('');
 
+  const dataVersion = useDataVersion();
   useEffect(() => {
     fetchVehicles().then(setVehicles).catch((e) => setError(e.message));
-  }, []);
+  }, [dataVersion]);
 
   const statuses = useMemo(() => {
     if (!vehicles) return [];
