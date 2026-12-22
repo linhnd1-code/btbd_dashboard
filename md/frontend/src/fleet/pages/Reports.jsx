@@ -464,6 +464,12 @@ export default function Reports() {
     setSelected((current) => (periods.includes(current) ? current : periods[periods.length - 1] || ''));
   }, [period, reportData, weeklyPeriodOptions, monthlyPeriodOptions]);
 
+  useEffect(() => {
+    const handleExportPdf = () => exportPdf();
+    window.addEventListener('fleet:export-report-pdf', handleExportPdf);
+    return () => window.removeEventListener('fleet:export-report-pdf', handleExportPdf);
+  }, [period, selected, startDate, endDate]);
+
   if (!reportData && !error && !rangeError) return <Loading />;
 
   const rangeSummary = period === 'range' && reportData ? summarizeRange(reportData) : null;
@@ -788,12 +794,6 @@ export default function Reports() {
       window.alert(`Không xuất được PDF: ${error.message}`);
     }
   }
-
-  useEffect(() => {
-    const handleExportPdf = () => exportPdf();
-    window.addEventListener('fleet:export-report-pdf', handleExportPdf);
-    return () => window.removeEventListener('fleet:export-report-pdf', handleExportPdf);
-  }, [periodLabel]);
 
   function exportCurrentReport() {
     const fleetBreakdown = [
