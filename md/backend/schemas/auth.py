@@ -40,7 +40,8 @@ class RegisterIn(BaseModel):
 
 
 class LoginIn(BaseModel):
-    email: EmailStr
+    identifier: str | None = None
+    email: str | None = None
     password: str
 
 

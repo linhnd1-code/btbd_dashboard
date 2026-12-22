@@ -64,19 +64,20 @@ def register(payload: RegisterIn, db: Session = Depends(get_db)):
 
 @router.post("/login")
 def login(payload: LoginIn, db: Session = Depends(get_db)):
-    """Đăng nhập bằng email + password (không dùng username) — trả JWT chứa role để Frontend
-    và các API khác (qua `require_roles`) dùng phân quyền."""
-    user = (
-        db.query(User)
-        .filter(User.email == payload.email, User.is_deleted.is_(False))
-        .first()
-    )
+    """Hỗ trợ đăng nhập bằng email hoặc username cũ để không làm mất tài khoản đã tồn tại."""
+    identifier = (payload.identifier or payload.email or "").strip()
+    if not identifier:
+        raise HTTPException(status_code=422, detail="Chưa nhập tên đăng nhập hoặc email")
+    user = db.query(User).filter(
+        (User.email == identifier) | (User.username == identifier),
+        User.is_deleted.is_(False),
+    ).first()
 
     # Cố ý dùng cùng 1 thông báo lỗi cho "sai email" và "sai mật khẩu" — tránh lộ thông tin
     # email nào đã tồn tại trong hệ thống cho kẻ dò quét (OWASP - User Enumeration).
     wrong_credentials = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="Sai email hoặc mật khẩu!",
+        detail="Sai tên đăng nhập/email hoặc mật khẩu!",
         headers={"WWW-Authenticate": "Bearer"},
     )
     if not user or not verify_password(payload.password, user.hashed_password):

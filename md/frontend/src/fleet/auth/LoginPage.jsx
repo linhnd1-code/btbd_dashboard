@@ -44,14 +44,14 @@ export default function LoginPage() {
         </div>
 
         <div className="field">
-          <label>{IS_VAULT ? 'Tên đăng nhập' : 'Email công ty'}</label>
+          <label>{IS_VAULT ? 'Tên đăng nhập' : 'Tên đăng nhập hoặc email'}</label>
           <input
             className="input"
-            type={IS_VAULT ? 'text' : 'email'}
+            type="text"
             autoComplete="username"
             required
             autoFocus
-            placeholder={IS_VAULT ? 'Mã đăng nhập' : 'ten.ban@ghn.vn'}
+            placeholder={IS_VAULT ? 'Tài khoản cũ, ví dụ 3141881' : 'Tên đăng nhập hoặc email'}
             value={email}
             onChange={(e) => setEmail(e.target.value)}
           />

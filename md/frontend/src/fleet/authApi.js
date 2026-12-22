@@ -3,8 +3,11 @@ import { apiFetch, apiGet, apiSend } from './httpClient';
 // Cùng quy ước với api.js — xem comment ở đó về VITE_API_BASE_URL khi tách deploy Vercel/Render.
 const AUTH_BASE = `${import.meta.env.VITE_API_BASE_URL || '/api/v1'}/auth`;
 
-export async function login(email, password) {
-  const body = await apiFetch(`${AUTH_BASE}/login`, { method: 'POST', body: JSON.stringify({ email, password }) });
+export async function login(identifier, password) {
+  const body = await apiFetch(`${AUTH_BASE}/login`, {
+    method: 'POST',
+    body: JSON.stringify({ identifier, password }),
+  });
   return body.data; // { access_token, token_type, user }
 }
 
